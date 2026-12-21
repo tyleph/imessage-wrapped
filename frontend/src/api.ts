@@ -91,7 +91,10 @@ export async function api<T>(
 ): Promise<T> {
   const res = await fetch("/api/" + path, {
     method,
-    headers: { "X-Wrapped": "1" },
+    headers: {
+      "X-Wrapped": "1",
+      ...(path.includes("/ai/") ? { "Content-Type": "application/json" } : {}),
+    },
     body,
     cache: "no-store",
   });

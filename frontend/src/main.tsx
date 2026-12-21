@@ -1,3 +1,4 @@
+import { Insights } from "./Insights";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -197,6 +198,9 @@ function App() {
               </Modal>
             )}
           </>
+        )}
+        {page === "Settings" && info && !info.phone && d && (
+          <Insights key={d.id} d={d} demo={info.demo} />
         )}
         {page === "Settings" && info?.pairing && <Pairing phone={info.phone} />}
         {page === "Settings" && !info?.pairing && (
