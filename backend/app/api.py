@@ -1,0 +1,143 @@
+import json, os, sqlite3, threading, tempfile
+from pathlib import Path
+from datetime import date
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
+from .models import build
+from .importers import DB, readonly, load, body_text
+from fixtures.demo import sample
+
+ROOT = Path(__file__).resolve().parents[2]
+PRIVATE = ROOT / "private"
+lock = threading.Lock()
+
+
+def snapshot(year, demo):
+    if not 2007 <= year <= date.today().year:
+        raise HTTPException(400, "Choose a valid year.")
+    return PRIVATE / f'{"demo" if demo else "local"}-{year}.json'
+
+
+def refresh(year, demo):
+    path = snapshot(year, demo)
+    if not lock.acquire(False):
+        raise HTTPException(409, "Refresh in progress. Try again shortly.")
+    try:
+        result = build(year, sample(year) if demo else load(year))
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=path.parent, delete=False
+        ) as out:
+            json.dump(result, out, allow_nan=False)
+        os.replace(out.name, path)
+        return result["data"]
+    except (OSError, sqlite3.Error):
+        raise HTTPException(
+            503,
+            "Check Messages sync, Full Disk Access and free disk space, then retry.",
+        )
+    except ValueError:
+        raise HTTPException(404, "No iMessages found for this year. Try another year.")
+    finally:
+        lock.release()
+
+
+def read(year, demo):
+    path = snapshot(year, demo)
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
+
+
+def replay(year, demo, sid, key):
+    snap = read(year, demo)
+    if not snap or snap["data"]["id"] != sid:
+        raise HTTPException(409, "Snapshot changed. Reload the recap.")
+    if key not in snap["refs"]:
+        raise HTTPException(404, "Unknown moment.")
+    refs = snap["refs"][key]
+    if demo:
+        texts = {m.guid: m.text for m in sample(year)[2]}
+    else:
+        db = readonly(DB)
+        try:
+            texts = {
+                guid: (plain or body_text(blob) or "").replace("\ufffc", "").strip()
+                for guid, plain, blob in db.execute(
+                    "select guid,text,attributedBody from message where guid in ("
+                    + ",".join("?" for _ in refs)
+                    + ")",
+                    [x[0] for x in refs],
+                )
+            }
+        finally:
+            db.close()
+    return [
+        dict(
+            who=name,
+            time=t,
+            mine=mine,
+            text=texts.get(guid, "[Message unavailable]")
+            or "[Media or unavailable text]",
+        )
+        for guid, name, t, mine in refs
+    ]
+
+
+def create(demo=True, phone=False):
+    app = FastAPI(openapi_url=None)
+
+    @app.middleware("http")
+    async def protect(req: Request, call_next):
+        from fastapi.responses import Response
+
+        host = req.headers.get("host")
+        if (
+            host not in (os.getenv("PHONE_HOST", ""),)
+            if phone
+            else host not in ("127.0.0.1:8765", "localhost:8765")
+        ):
+            return Response(status_code=403)
+        if req.url.path.startswith("/api/") and (
+            req.headers.get("x-wrapped") != "1"
+            or req.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+            or req.headers.get("origin", str(req.base_url).rstrip("/"))
+            != str(req.base_url).rstrip("/")
+        ):
+            return Response(status_code=403)
+        res = await call_next(req)
+        res.headers["Cache-Control"] = "no-store"
+        res.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'"
+        )
+        res.headers["Referrer-Policy"] = "no-referrer"
+        return res
+
+    @app.get("/api/years/{year}")
+    def get(year: int):
+        s = read(year, demo)
+        if not s and demo and not phone:
+            refresh(year, True)
+            s = read(year, True)
+        return dict(data=s["data"] if s else None, demo=demo, phone=phone)
+
+    if not phone:
+
+        @app.post("/api/years/{year}/refresh")
+        def update(year: int):
+            return refresh(year, demo)
+
+        @app.delete("/api/years/{year}")
+        def delete(year: int):
+            with lock:
+                snapshot(year, demo).unlink(missing_ok=True)
+            return True
+
+    @app.get("/api/years/{year}/{sid}/replays/{key}")
+    def messages(year: int, sid: str, key: str):
+        return replay(year, demo, sid, key)
+
+    app.mount(
+        "/", StaticFiles(directory=ROOT / "frontend/dist", html=True, check_dir=False)
+    )
+    return app
