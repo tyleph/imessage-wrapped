@@ -131,7 +131,7 @@ function App() {
             {err} <button onClick={() => sync()}>Retry</button>
           </div>
         )}
-        {d && !d.traits && (
+        {d && !d.firstReply && (
           <p>
             New personalities and moments available. Refresh Wrapped in Settings
             on your Mac.
@@ -247,7 +247,10 @@ function Home({ d, go, play, share }: Actions & { play: () => void }) {
         {[
           ["Sent", num(d.sent)],
           ["Received", num(d.count - d.sent)],
-          ["Median reply", d.reply],
+          [
+            d.firstReply ? "First reply" : "Median reply",
+            d.firstReply ?? d.reply,
+          ],
         ].map(([k, v], i) => (
           <button className="stat" key={k} onClick={() => go("Activity")}>
             <small>

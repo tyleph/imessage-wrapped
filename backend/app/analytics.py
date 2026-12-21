@@ -85,13 +85,15 @@ def personality(mine, quick, doubles, late, direct):
                 )
             )
 
-    trait(
-        "Rapid responder",
-        sum(x < 60 for x in quick),
-        len(quick),
-        0.5,
-        "DM replies took under a minute",
-    )
+    fast = sum(x < 60 for x in quick)
+    if fast * 2 >= len(quick):
+        trait(
+            "Rapid responder",
+            fast,
+            len(quick),
+            0.5,
+            "first replies after a DM restart took under a minute",
+        )
     trait("Night owl", late, len(mine), 0.2, "sent between midnight and 5 AM")
     trait(
         "Serial texter", doubles, len(mine), 0.33, "sent before anyone else jumped in"
@@ -169,11 +171,6 @@ def behavior(rows, rx, group):
                 seen["Leader"] += 1
             if before >= 86400:
                 seen["Necromancer"] += 1
-                candidate(
-                    "Back from the dead",
-                    55 + 6 * log2(before / 86400),
-                    f"{duration(before)} of silence, then {len(following)} follow-ups in 10 min",
-                )
         if neg and len(others) >= 2:
             seen["Instigator"] += 1
             candidate(
@@ -191,12 +188,6 @@ def behavior(rows, rx, group):
                 45 + 4 * log2(len(following)),
                 f"{len(following)} follow-ups in 10 min",
             )
-        if m.dt.hour < 5 and others and len(following) >= 8:
-            candidate(
-                "Sleep is optional",
-                35 + 4 * log2(len(following)),
-                f"{len(following)} more texts in 10 min",
-            )
         if (
             group
             and after >= max(3600, 10 * baseline.get(m.dt.hour // 4, 0))
@@ -207,11 +198,6 @@ def behavior(rows, rx, group):
                 r"\b(bye|gn|good ?night|ttyl)\b", m.text, re.I
             ):
                 seen["Chat killer"] += 1
-                candidate(
-                    "Left on read",
-                    64 + 4 * log2(after / 3600),
-                    f"7 texts in 5 min, then {duration(after)} of silence",
-                )
     # Keep the focal message and up to four nearby messages on either side.
     chosen = []
     occupied = set()
@@ -268,3 +254,53 @@ def role_scores(total, evidence):
     for traits in result.values():
         traits.sort(key=lambda t: -t["score"])
     return result
+
+
+def first_replies(rows):
+    """Time from an incoming DM restart to the first response, even hours later."""
+    pending = None
+    for previous, m in zip(rows, rows[1:]):
+        if m.who == ME:
+            if pending is not None:
+                yield m.t - pending
+                pending = None
+        elif m.t - previous.t >= 21600:
+            pending = m.t
+
+
+def peak_periods(rows, rx):
+    """Best rolling ten-minute exchanges by activity, reactions and emoji."""
+    weights = [
+        (int(m.dt.hour < 5), len(rx.get(m.guid, ())), len(EMOJI.findall(m.text)))
+        for m in rows
+    ]
+    for metric, (kind, unit) in enumerate(
+        [
+            ("After midnight", "texts"),
+            ("Reaction frenzy", "reactions"),
+            ("Emoji overload", "emoji"),
+        ]
+    ):
+        left = score = best = 0
+        speakers = Counter()
+        for right, m in enumerate(rows):
+            if metric == 0 and not weights[right][0]:
+                left = right + 1
+                speakers.clear()
+                score = 0
+                continue
+            speakers[m.who] += 1
+            score += weights[right][metric]
+            while m.t - rows[left].t >= 600:
+                author = rows[left].who
+                speakers[author] -= 1
+                if not speakers[author]:
+                    del speakers[author]
+                score -= weights[left][metric]
+                left += 1
+            if len(speakers) >= 2 and score > best:
+                best = score
+                start, end = left, right + 1
+        if best >= 2:
+            focal = max(range(start, end), key=lambda i: weights[i][metric])
+            yield kind, best, unit, rows[start:end], focal - start

@@ -13,7 +13,7 @@ def test_chat_killer_requires_burst_and_observed_silence():
     v = chat([0, 10, 20, 30, 40, 50, 60, 5500])
     evidence, clips = behavior(v, {}, True)
     assert evidence["0"]["Chat killer"] == 1
-    assert clips[0][4][clips[0][1]].guid == "6"
+    assert all(c[2] != "Left on read" for c in clips)
     assert not behavior(v[:-1], {}, True)[0]["0"]["Chat killer"]
     v[6].text = "goodnight"
     assert not behavior(v, {}, True)[0]["0"]["Chat killer"]
@@ -47,3 +47,48 @@ def test_reel():
             assert 0 <= clip["focus"] < len(rows) <= 9
             assert all(row[0] not in seen for row in rows)
             seen.update(row[0] for row in rows)
+
+
+def test_first_reply_excludes_live_back_and_forth():
+    from backend.app.analytics import first_replies, ME
+
+    rows = chat([0, 21600, 21658, 21662, 21663, 21664, 50000, 80000, 110000])
+    for i in [0, 3, 5, 7]:
+        rows[i].who = ME
+    assert list(first_replies(rows)) == [62, 30000]
+    assert (
+        personality([], [59] * 5 + [60] * 5, 0, 0, {})[0]["name"] == "Rapid responder"
+    )
+    assert not personality([], [59] * 4 + [60] * 6, 0, 0, {})
+    assert not personality([], [5] * 9, 0, 0, {})
+
+
+def test_night_boundaries_and_weighted_windows():
+    from backend.app.analytics import peak_periods
+    from datetime import datetime
+
+    midnight = datetime(2026, 4, 2).timestamp()
+    rows = chat([midnight + x for x in [-1, 0, 1, 2, 600, 17999, 18000, 18001]])
+    rows[-1].text = "😂😂😂"
+    results = {
+        k: (count, [m.guid for m in window])
+        for k, count, _, window, _ in peak_periods(
+            rows, {"0": ["love"] * 2, "1": ["like"]}
+        )
+    }
+    assert results["After midnight"] == (3, ["1", "2", "3"])
+    assert results["Reaction frenzy"][0] == 3
+    assert results["Emoji overload"][0] == 3
+    assert not list(peak_periods(rows[-1:], {}))
+
+
+def test_reel_reserves_first_slots_for_records():
+    data = build(2026, sample(2026))["data"]
+    assert [m["kind"] for m in data["moments"][:3]] == [
+        "After midnight",
+        "Reaction frenzy",
+        "Emoji overload",
+    ]
+    assert all(
+        m["kind"] not in ("Back from the dead", "Left on read") for m in data["moments"]
+    )

@@ -46,6 +46,21 @@ export function Explore({
       <>
         <section>
           <h2>{d.title}</h2>
+          {d.firstReply && (
+            <>
+              <Stats
+                items={[
+                  ["Median first reply", d.firstReply],
+                  ["During active DMs", d.reply],
+                ]}
+              />
+              <p>
+                After six quiet hours, the clock starts at their first text.
+                Rapid responder takes at least 10 answered restarts, with half
+                or more answered in under a minute.
+              </p>
+            </>
+          )}
           <Traits traits={d.traits} />
           <p>
             50 marks each habit’s benchmark. Higher means it shows up more
@@ -180,7 +195,8 @@ export function Explore({
                 ["Day streak", f.streak],
                 ["You started", f.starts],
                 ["Longest silence", f.gap],
-                ["Your reply", f.reply],
+                ["Your first reply", f.firstReply ?? "—"],
+                ["Your active reply", f.reply],
                 ["Their reply", f.their],
                 ["After midnight", f.night],
                 ["Your follow-ups", f.doubles],

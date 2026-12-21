@@ -103,7 +103,7 @@ export function stories(d: Data) {
         { name: jester.name },
       );
   }
-  for (const h of d.moments?.slice(0, 2) ?? []) {
+  for (const h of d.moments?.slice(0, 3) ?? []) {
     add("From the archives", h.kind, h.reason, {
       name: h.chat,
       clip: h.id,
