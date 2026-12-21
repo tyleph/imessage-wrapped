@@ -15,6 +15,7 @@ export type Friend = {
   sent: number;
   streak: number;
   starts: string;
+  firstReply?: string;
   reply: string;
   their: string;
   doubles: number;
@@ -59,6 +60,7 @@ export type Data = {
   late: number;
   doubles: number;
   title: string;
+  firstReply?: string;
   reply: string;
   hour: [number, number][];
   emoji: Pair[];

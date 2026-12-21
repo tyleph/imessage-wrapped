@@ -35,6 +35,8 @@ for (const width of [390, 1280])
     expect((await dl).suggestedFilename()).toContain("wrapped-");
     await click("Close ×");
     await click("Activity");
+    await expect(page.locator(".moments button").first()).toContainText("After midnight");
+    await expect(page.getByText("Median first reply")).toBeVisible();
     await expect(page.locator(".heat button")).toHaveCount(168);
     await expect(page.locator(".signals").first()).toBeVisible();
     await page.locator(".moments button").first().click();
