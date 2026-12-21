@@ -588,3 +588,51 @@ canvas {
     font-size: 13vw;
   }
 }
+.signals {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+}
+.signals b,
+.moments span {
+  color: var(--green);
+}
+.meter {
+  background: #ffffff16;
+  border-radius: 8px;
+  height: 6px;
+  margin: 6px 0;
+}
+.meter div {
+  background: linear-gradient(90deg, #9880ff, #ebadff);
+  border-radius: inherit;
+  height: 100%;
+}
+.moments {
+  margin: 20px 0;
+}
+.moments button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  width: 100%;
+  padding: 16px 8px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.moments small {
+  display: block;
+  margin-bottom: 4px;
+}
+.moments button:hover {
+  background: #ffffff08;
+}
+.thread [data-focus="true"] > div {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.thread [data-focus="true"] small {
+  color: var(--green);
+}

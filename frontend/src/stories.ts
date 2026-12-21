@@ -1,5 +1,5 @@
 import { num, type Data, type Card } from "./api";
-export type Slide = Card & { quiz?: string[]; clip?: string };
+export type Slide = Card & { quiz?: string[]; clip?: string; focus?: number };
 export function stories(d: Data) {
   const slides: Slide[] = [];
   const add = (
@@ -65,7 +65,8 @@ export function stories(d: Data) {
   add(
     "Your texting DNA",
     d.title,
-    "Your median reply in active DMs was " + d.reply + ".",
+    d.traits?.[0]?.reason ??
+      "Your median reply in active DMs was " + d.reply + ".",
   );
   add(
     "One more thing…",
@@ -91,7 +92,9 @@ export function stories(d: Data) {
     add("The busiest group", num(g.count), "messages. Good luck catching up.", {
       name: g.name,
     });
-    const jester = g.members.find((m) => m.roles.includes("Jester"));
+    const jester = g.members.find(
+      (m) => m.roles.includes("Laugh leader") || m.roles.includes("Jester"),
+    );
     if (jester)
       add(
         "The group jester",
@@ -99,6 +102,13 @@ export function stories(d: Data) {
         "laugh reactions in your biggest chat.",
         { name: jester.name },
       );
+  }
+  for (const h of d.moments?.slice(0, 2) ?? []) {
+    add("From the archives", h.kind, h.reason, {
+      name: h.chat,
+      clip: h.id,
+      focus: h.focus,
+    });
   }
   add(
     "That’s your " + d.year,

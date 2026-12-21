@@ -48,7 +48,7 @@ function App() {
     [index, X] = useState(0),
     [story, S] = useState(false),
     [card, C] = useState<Card>(),
-    [clip, R] = useState<{ key: string; name: string }>();
+    [clip, R] = useState<{ key: string; name: string; focus?: number }>();
   async function sync(method = "GET") {
     B(true);
     E("");
@@ -86,7 +86,8 @@ function App() {
         d,
         go,
         share: C,
-        replay: (key: string, name: string) => R({ key, name }),
+        replay: (key: string, name: string, focus?: number) =>
+          R({ key, name, focus }),
       }
     : null;
   return (
@@ -130,6 +131,12 @@ function App() {
             {err} <button onClick={() => sync()}>Retry</button>
           </div>
         )}
+        {d && !d.traits && (
+          <p>
+            New personalities and moments available. Refresh Wrapped in Settings
+            on your Mac.
+          </p>
+        )}{" "}
         {busy && <p role="status">Gathering your year…</p>}
         {(page === "Settings" || !d) && info && (
           <section>

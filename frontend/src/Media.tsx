@@ -25,7 +25,7 @@ export function Replay({
   clip,
 }: {
   d: Data;
-  clip: { key: string; name: string };
+  clip: { key: string; name: string; focus?: number };
 }) {
   const [lines, L] = useState<Line[]>([]),
     [error, E] = useState(""),
@@ -88,8 +88,13 @@ export function Replay({
       )}
       <div ref={ref} className="thread">
         {lines.slice(0, i || lines.length).map((l, j) => (
-          <div key={j} className={l.mine ? "mine" : ""}>
+          <div
+            key={j}
+            data-focus={clip.focus === j}
+            className={l.mine ? "mine" : ""}
+          >
             <small>
+              {clip.focus === j ? "✦ Moment · " : ""}
               {l.who} · {l.time}
             </small>
             <div>{l.text}</div>
