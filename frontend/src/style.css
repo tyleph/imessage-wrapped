@@ -636,3 +636,35 @@ canvas {
 .thread [data-focus="true"] small {
   color: var(--green);
 }
+.insights pre {
+  max-height: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #101014;
+  border-radius: 14px;
+  padding: 16px;
+  font-size: 13px;
+  margin: 16px 0;
+}
+.insights label,
+.insights summary {
+  display: block;
+  cursor: pointer;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.insights summary {
+  display: list-item;
+  color: var(--green);
+}
+.insights button {
+  margin: 8px 6px 0 0;
+}
+.insights input {
+  accent-color: var(--green);
+}
+.insights > small {
+  letter-spacing: 0.09em;
+  color: #c9afff;
+}

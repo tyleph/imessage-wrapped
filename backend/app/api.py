@@ -143,14 +143,21 @@ def create(demo=True, phone=False, pair=None):
 
     if not phone:
 
+        from . import fireworks
+
+        fireworks.install(app, demo, lambda: PRIVATE, read, replay, lock)
+
         @app.post("/api/years/{year}/refresh")
         def update(year: int):
             return refresh(year, demo)
 
         @app.delete("/api/years/{year}")
         def delete(year: int):
-            with lock:
+            with fireworks.budget_lock, lock:
                 snapshot(year, demo).unlink(missing_ok=True)
+                ai = PRIVATE / f'ai-{"demo" if demo else "local"}-{year}.json'
+                if ai.exists():
+                    fireworks.save(ai, dict(spent=json.loads(ai.read_text())["spent"]))
             return True
 
     @app.get("/api/years/{year}/{sid}/replays/{key}")

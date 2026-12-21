@@ -46,5 +46,13 @@ for (const width of [390, 1280])
     await expect(page.locator(".member .signals").first()).toBeVisible();
     await page.locator(".member").first().waitFor();
     await click("Settings");
+    await click("Preview locally");
+    await expect(page.locator(".insights pre")).toContainText('"clips": []');
+    await page.locator(".insights summary").click();
+    await page.locator(".insights input").first().check();
+    await expect(page.locator(".insights pre")).toHaveCount(0);
+    await click("Preview locally");
+    await expect(page.locator(".insights pre")).toContainText('"lines"');
+    await click("Cancel");
     await click("Refresh Wrapped");
   });
