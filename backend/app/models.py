@@ -3,6 +3,8 @@ from datetime import datetime
 from calendar import month_abbr, day_abbr
 import time, re, secrets
 from .analytics import (
+    first_replies,
+    peak_periods,
     personality,
     behavior,
     role_scores,
@@ -68,6 +70,7 @@ def build(year, source):
                 sent=sent(v),
                 streak=streak(v),
                 starts=f"{starts[ME]} / {sum(starts.values())}",
+                firstReply=delay(list(first_replies(v))),
                 reply=delay(replies[ME]),
                 their=delay([x for w, a in replies.items() if w != ME for x in a]),
                 doubles=dbl[ME],
@@ -173,10 +176,33 @@ def build(year, source):
     doubles = sum(stats(v)[2][ME] for v in [*d.values(), *g.values()])
     quick = [x for v in d.values() for x in stats(v)[3][ME]]
     late = sum(m.dt.hour < 5 for m in mine)
-    traits = personality(mine, quick, doubles, late, d)
+    first = [gap for v in d.values() for gap in first_replies(v)]
+    traits = personality(mine, first, doubles, late, d)
     title = traits[0]["name"] if traits else "Quiet observer"
     featured = []
     chats, kinds = Counter(), Counter()
+    # Reserve a slot for each record before ranking the shorter clips.
+    records = {}
+    for chats_by_id, display in [(d, labels), (g, titles)]:
+        for k, rows in chats_by_id.items():
+            for kind, count, unit, window, focus in peak_periods(rows, rx):
+                if kind not in records or count > records[kind][0]:
+                    records[kind] = (count, unit, window, focus, display[k])
+    for kind in ("After midnight", "Reaction frenzy", "Emoji overload"):
+        if kind not in records:
+            continue
+        count, unit, window, focus, name = records[kind]
+        featured.append(
+            dict(
+                id=clip(window),
+                focus=focus,
+                kind=kind,
+                reason=f"{count:,} {unit} in a 10-minute window",
+                date=window[0].dt.strftime("%b %d · %I:%M %p"),
+                chat=name,
+            )
+        )
+        chats[name] += 1
     for _, item in sorted(candidates, key=lambda x: -x[0]):
         if chats[item["chat"]] >= 2 or kinds[item["kind"]] >= 3:
             continue
@@ -207,9 +233,10 @@ def build(year, source):
         title=title,
         traits=traits,
         moments=featured,
+        firstReply=delay(first),
         reply=delay(quick),
         hour=hours.most_common(1),
         direct=sum(map(len, d.values())),
         group=sum(map(len, g.values())),
     )
-    return dict(version=2, data=data, refs=refs)
+    return dict(version=3, data=data, refs=refs)

@@ -134,7 +134,7 @@ def create(demo=True, phone=False, pair=None):
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
-        if demo and not phone and (not s or s.get("version") != 2):
+        if demo and not phone and (not s or s.get("version") != 3):
             refresh(year, True)
             s = read(year, True)
         return dict(
