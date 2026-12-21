@@ -1,0 +1,45 @@
+# Left on Read
+
+Private iMessage recap for a Mac. The default app uses fictional conversations. It serves one local web page and a FastAPI backend. The optional phone listener requires HTTPS and explicit approval.
+
+## Run
+
+Use Python 3.11, Node 24 or 25 and npm. Run these from the repository root.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+(cd frontend && npm ci && npm run build)
+.venv/bin/python run.py
+```
+
+Open [your local app](http://127.0.0.1:8765). Stop with Control-C. For real data, run `.venv/bin/python run.py --local` instead. Make sure the Mac has synced Messages. The terminal running Python needs permission to read Messages and Contacts. If macOS denies access, review System Settings → Privacy & Security → Full Disk Access and restart that terminal. This permission is broad. Revoke it when finished if appropriate.
+
+Choose a year and generate the recap. Settings refreshes or deletes the selected snapshot. Deleting a snapshot leaves Messages, other years and old standalone HTML reports untouched. Restart the server after changing time zones. Rebuild the frontend after editing it.
+
+## Use
+
+- Play Wrapped. Tap either edge, hold to pause or use arrows. Guess or skip a quiz. Close a replay and choose Resume.
+- People and Groups show the busiest 20 in each category. Select from the list or the mobile menu. Activity has monthly rankings, recipient breakdowns, a selectable weekday heatmap and phrases.
+- Preview PNGs before saving. Names are hidden by default. Images may still be identifying. A share card never includes the replay transcript.
+- Counts reflect locally available iMessage rows including media. Activity uses local time. Reaction awards count additions. A new session starts after six hours. Ghosted counts question marks before such gaps and cannot establish intent. A peak maximizes combined messages per minute across 5, 10, 30 and 60 minute windows. Contacts with several addresses can merge. Unmatched handles get guest names.
+
+## Optional iPhone pairing
+
+Keep the Mac awake. Use a private network that permits connections between devices. Start in demo mode. Use an existing trusted certificate with a matching hostname or IP subject alternative name. The hostname must resolve to the Mac's private Wi-Fi address. Never accept a certificate warning. No certificate, DNS record or trust profile is installed by this project.
+
+Put the certificate chain at `private/phone.crt` and its PEM key at `private/phone.key` with owner-only permissions. For example, substitute your actual IP and hostname in this command. Omit the hostname only if the certificate covers the IP.
+
+```sh
+.venv/bin/python run.py --phone-ip 192.168.1.20 --hostname mac.example.org
+```
+
+Confirm both listeners started. In Mac Settings choose Pair iPhone. Scan the two-minute QR invitation in Safari. Compare the six digits and approve only your phone. Confirm both experiences, replay and PNG saving. Disconnect and verify the phone loses access. After a successful demo restart with the same options plus `--local` for your own data.
+
+One approved phone can see **all saved years** in this mode, including private replays. Settings disconnects either device. Access expires after 15 minutes without recap data requests, or on server restart. A new invitation revokes the previous session. Revocation cannot erase viewed or copied content. If sleep or Wi-Fi interrupts the connection, reload and pair again. If the certificate is unavailable keep the default Mac-only mode.
+
+## Privacy and development
+
+The original `python3 wrapped.py 2026` command still writes a standalone private HTML report that embeds sensitive excerpts. The web app stores separate owner-only JSON snapshots in ignored `private/` with names, statistics, common phrases and message references. Replays read the current text from Messages only when opened. Never upload real fixtures, exports, databases, certificates, screenshots or logs. Other processes on the Mac can access the loopback app while running. Use it only on a trusted Mac and stop it when finished.
+
+Run `.venv/bin/python -m pytest -q` and `(cd frontend && npm test && npm run build && npm run e2e)` with Chrome installed and port 8765 free. Tests use fictional data. Open focused feature branches and pull requests against main. Check staged files and CI results before merging.
