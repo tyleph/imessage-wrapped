@@ -10,6 +10,7 @@ import {
   type Card,
 } from "./api";
 import "./style.css";
+import { Pairing, PhoneGate } from "./Pairing";
 import { Explore } from "./Explore";
 import { Story } from "./Story";
 import { Modal, Replay, Share } from "./Media";
@@ -190,6 +191,16 @@ function App() {
             )}
           </>
         )}
+        {page === "Settings" && info?.pairing && <Pairing phone={info.phone} />}
+        {page === "Settings" && !info?.pairing && (
+          <section>
+            <h3>iPhone pairing is off</h3>
+            <p>
+              Start with a trusted HTTPS certificate to enable it. See the setup
+              guide in README.md.
+            </p>
+          </section>
+        )}
       </main>
     </div>
   );
@@ -282,4 +293,12 @@ export function Avatar({ name, i }: { name: string; i: number }) {
     </i>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  location.port === "8766" ? (
+    <PhoneGate>
+      <App />
+    </PhoneGate>
+  ) : (
+    <App />
+  ),
+);
