@@ -1,23 +1,38 @@
 # Left on Read
 
-Private iMessage recap for a Mac. The default app uses fictional conversations. It serves one local web page and a FastAPI backend. The optional phone listener requires HTTPS and explicit approval.
+Create a private recap from the Messages history on your Mac. Mac-only use requires no certificate or iPhone pairing.
 
-## Run
+## First-time setup on a Mac
 
-Use Python 3.11, Node 24 or 25 and npm. Run these from the repository root.
+1. Install Python 3.11 and Node.js 24 or 25 with npm. Make sure Messages has synced the history you want to recap.
+2. In **System Settings → Privacy & Security → Full Disk Access**, enable the terminal app you'll use. Quit and reopen it. This grants broad access, so only enable it for a trusted terminal. You can revoke it when finished.
+3. After cloning, open Terminal in the folder containing the cloned repository. Run these commands once to install dependencies, build the interface and start the app with your own messages.
 
 ```sh
+cd imessage-wrapped
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 (cd frontend && npm ci && npm run build)
-.venv/bin/python run.py
+.venv/bin/python run.py --local
 ```
 
-Open [your local app](http://127.0.0.1:8765). Stop with Control-C. For real data, run `.venv/bin/python run.py --local` instead. Make sure the Mac has synced Messages. The terminal running Python needs permission to read Messages and Contacts. If macOS denies access, review System Settings → Privacy & Security → Full Disk Access and restart that terminal. This permission is broad. Revoke it when finished if appropriate.
+Open [your local app](http://127.0.0.1:8765), choose a year and click **Generate Wrapped**. Keep Terminal open while using the app. Press **Control-C** in Terminal to stop it.
 
-Choose a year and generate the recap. Settings refreshes or deletes the selected snapshot. Deleting a snapshot leaves Messages, other years and old standalone HTML reports untouched. Restart the server after changing time zones. Rebuild the frontend after editing it.
+## Every subsequent launch
+
+Open Terminal in the cloned `imessage-wrapped` folder and run just this command. You don't need to activate the virtual environment.
+
+```sh
+.venv/bin/python run.py --local
+```
+
+Open [your local app](http://127.0.0.1:8765). Choose **Settings → Refresh Wrapped** to include new messages. If you update the frontend code, rerun `(cd frontend && npm ci && npm run build)` before launching.
+
+**Fictional demo:** Run `.venv/bin/python run.py` without `--local` to try the app with sample conversations. If you see demo data unexpectedly, stop the server with **Control-C** and restart with `--local`.
 
 ## Use
+
+Settings can delete the selected snapshot without changing Messages, other years or old standalone HTML reports. Restart the server after changing time zones.
 
 - Play Wrapped. Tap either edge, hold to pause or use arrows. Guess or skip a quiz. Close a replay and choose Resume.
 - People and Groups show the busiest 20 in each category. Select from the list or the mobile menu. Activity has monthly rankings, recipient breakdowns, a selectable weekday heatmap and phrases.
