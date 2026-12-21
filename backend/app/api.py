@@ -114,6 +114,12 @@ def create(demo=True, phone=False, pair=None):
             and not pair.valid(req, True)
         ):
             return Response(status_code=403)
+        if (
+            phone
+            and req.method != "GET"
+            and req.scope["path"] not in ("/api/claim", "/api/disconnect")
+        ):
+            return Response(status_code=405)
         res = await call_next(req)
         res.headers["Cache-Control"] = "no-store"
         res.headers["Content-Security-Policy"] = (
