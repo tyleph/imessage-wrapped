@@ -84,7 +84,9 @@ def replay(year, demo, sid, key):
     ]
 
 
-def create(demo=True, phone=False):
+def create(demo=True, phone=False, pair=None):
+    if phone and not pair:
+        raise ValueError("Pairing required")
     app = FastAPI(openapi_url=None)
 
     @app.middleware("http")
@@ -93,7 +95,7 @@ def create(demo=True, phone=False):
 
         host = req.headers.get("host")
         if (
-            host not in (os.getenv("PHONE_HOST", ""),)
+            host not in (pair.host,)
             if phone
             else host not in ("127.0.0.1:8765", "localhost:8765")
         ):
@@ -105,6 +107,13 @@ def create(demo=True, phone=False):
             != str(req.base_url).rstrip("/")
         ):
             return Response(status_code=403)
+        if (
+            phone
+            and req.scope["path"].startswith("/api/")
+            and req.scope["path"] not in ("/api/status", "/api/claim")
+            and not pair.valid(req, True)
+        ):
+            return Response(status_code=403)
         res = await call_next(req)
         res.headers["Cache-Control"] = "no-store"
         res.headers["Content-Security-Policy"] = (
@@ -113,13 +122,18 @@ def create(demo=True, phone=False):
         res.headers["Referrer-Policy"] = "no-referrer"
         return res
 
+    if pair:
+        pair.routes(app, phone)
+
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
         if not s and demo and not phone:
             refresh(year, True)
             s = read(year, True)
-        return dict(data=s["data"] if s else None, demo=demo, phone=phone)
+        return dict(
+            data=s["data"] if s else None, demo=demo, phone=phone, pairing=bool(pair)
+        )
 
     if not phone:
 

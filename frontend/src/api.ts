@@ -55,7 +55,12 @@ export type Data = {
   recipients: Pair[];
   cells: { n: number; top: Pair[] }[];
 };
-export type Info = { data: Data | null; demo: boolean; phone: boolean };
+export type Info = {
+  data: Data | null;
+  demo: boolean;
+  phone: boolean;
+  pairing: boolean;
+};
 export type Line = { who: string; text: string; time: string; mine: boolean };
 export type Card = {
   title: string;
