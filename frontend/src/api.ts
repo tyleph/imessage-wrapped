@@ -1,5 +1,15 @@
 export type Pair = [string, number];
+export type Trait = { name: string; reason: string; score: number };
+export type Highlight = {
+  id: string;
+  focus: number;
+  kind: string;
+  chat: string;
+  date: string;
+  reason: string;
+};
 export type Friend = {
+  moments?: Highlight[];
   name: string;
   count: number;
   sent: number;
@@ -19,12 +29,14 @@ export type Friend = {
   };
 };
 export type Group = {
+  moments?: Highlight[];
   name: string;
   count: number;
   members: {
     name: string;
     count: number;
     roles: string[];
+    traits?: Trait[];
     laughs: number;
     ghost: number;
     starts: number;
@@ -32,6 +44,8 @@ export type Group = {
   highlights: { id: string; label: string }[];
 };
 export type Data = {
+  traits?: Trait[];
+  moments?: Highlight[];
   year: number;
   id: string;
   updated: string;
@@ -99,5 +113,5 @@ export interface Actions {
   d: Data;
   go: (page: Page, index?: number) => void;
   share: (card: Card) => void;
-  replay: (key: string, name: string) => void;
+  replay: (key: string, name: string, focus?: number) => void;
 }

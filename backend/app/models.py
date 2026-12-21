@@ -2,7 +2,18 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from calendar import month_abbr, day_abbr
 import time, re, secrets
-from .analytics import ME, stats, moment, delay, duration, streak, EMOJI
+from .analytics import (
+    personality,
+    behavior,
+    role_scores,
+    ME,
+    stats,
+    moment,
+    delay,
+    duration,
+    streak,
+    EMOJI,
+)
 
 
 def build(year, source):
@@ -26,6 +37,24 @@ def build(year, source):
         return sum(m.who == ME for m in v)
 
     mine = [m for m in ms if m.who == ME]
+    candidates = []
+
+    def analyze(v, name, group):
+        evidence, events = behavior(v, rx, group)
+        result = []
+        for score, focus, kind, reason, rows in events:
+            item = dict(
+                id=clip(rows),
+                focus=focus,
+                kind=kind,
+                reason=reason,
+                date=rows[focus].dt.strftime("%b %d · %I:%M %p"),
+                chat=name,
+            )
+            result.append(item)
+            candidates.append((score, item))
+        return evidence, result
+
     friends = []
     for k in rank(d)[:20]:
         v = d[k]
@@ -34,6 +63,7 @@ def build(year, source):
         friends.append(
             dict(
                 name=labels[k],
+                moments=analyze(v, labels[k], False)[1],
                 count=len(v),
                 sent=sent(v),
                 streak=streak(v),
@@ -67,28 +97,18 @@ def build(year, source):
         starts, ghost, _, _ = stats(v)
         total = Counter(m.who for m in v)
         laughs = Counter()
-        debates = []
-        for i, m in enumerate(v):
-            r = rx.get(m.guid, [])
-            laughs[m.who] += r.count("laugh")
-            neg = r.count("question") + r.count("dislike")
-            if neg and m.text:
-                speakers = set()
-                for j in range(i + 1, len(v)):
-                    if v[j].t - m.t > 600:
-                        break
-                    if v[j].who != m.who:
-                        speakers.add(v[j].who)
-                if len(speakers) >= 2:
-                    debates.append((neg, i))
+        evidence, moments = analyze(v, titles[k], True)
+        scores = role_scores(total, evidence)
+        for m in v:
+            laughs[m.who] += rx.get(m.guid, []).count("laugh")
         members = []
         for w, n in total.most_common():
             roles = [
                 name
                 for name, c in [
                     ("Headliner", total),
-                    ("Jester", laughs),
-                    ("Starter", starts),
+                    ("Laugh leader", laughs),
+                    ("Most starts", starts),
                     ("Most ghosted", ghost),
                 ]
                 if c[w] and c[w] == max(c.values())
@@ -98,6 +118,7 @@ def build(year, source):
                     name=labels[w],
                     count=n,
                     roles=roles,
+                    traits=scores[w][:3],
                     laughs=laughs[w],
                     starts=starts[w],
                     ghost=ghost[w],
@@ -109,12 +130,14 @@ def build(year, source):
                 (m for m in v if rx.get(m.guid)), key=lambda m: -len(rx[m.guid])
             )[:3]
         ]
-        highlights.extend(
-            dict(label=f"Possible debate · {n} 👎 / ❓", id=clip([v[i]]))
-            for n, i in sorted(debates, reverse=True)[:3]
-        )
         groups.append(
-            dict(name=titles[k], count=len(v), members=members, highlights=highlights)
+            dict(
+                name=titles[k],
+                moments=moments,
+                count=len(v),
+                members=members,
+                highlights=highlights,
+            )
         )
     dest = {m.guid: "DM · " + labels[k] for k, v in d.items() for m in v}
     dest.update(
@@ -150,30 +173,18 @@ def build(year, source):
     doubles = sum(stats(v)[2][ME] for v in [*d.values(), *g.values()])
     quick = [x for v in d.values() for x in stats(v)[3][ME]]
     late = sum(m.dt.hour < 5 for m in mine)
-    from statistics import median
-
-    title = (
-        "Quiet observer"
-        if not mine
-        else (
-            "Night owl"
-            if late / len(mine) > 0.2
-            else (
-                "Rapid responder"
-                if quick and median(quick) < 60
-                else (
-                    "Serial texter"
-                    if doubles / len(mine) > 0.33
-                    else (
-                        "Inner circle"
-                        if sum(x["count"] for x in friends[:5])
-                        > sum(map(len, d.values())) / 2
-                        else "Social butterfly"
-                    )
-                )
-            )
-        )
-    )
+    traits = personality(mine, quick, doubles, late, d)
+    title = traits[0]["name"] if traits else "Quiet observer"
+    featured = []
+    chats, kinds = Counter(), Counter()
+    for _, item in sorted(candidates, key=lambda x: -x[0]):
+        if chats[item["chat"]] >= 2 or kinds[item["kind"]] >= 3:
+            continue
+        chats[item["chat"]] += 1
+        kinds[item["kind"]] += 1
+        featured.append(item)
+        if len(featured) == 10:
+            break
     data = dict(
         id=secrets.token_hex(12),
         year=year,
@@ -194,9 +205,11 @@ def build(year, source):
         late=late,
         doubles=doubles,
         title=title,
+        traits=traits,
+        moments=featured,
         reply=delay(quick),
         hour=hours.most_common(1),
         direct=sum(map(len, d.values())),
         group=sum(map(len, g.values())),
     )
-    return dict(version=1, data=data, refs=refs)
+    return dict(version=2, data=data, refs=refs)

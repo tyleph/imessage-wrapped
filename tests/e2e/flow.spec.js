@@ -36,7 +36,12 @@ for (const width of [390, 1280])
     await click("Close ×");
     await click("Activity");
     await expect(page.locator(".heat button")).toHaveCount(168);
+    await expect(page.locator(".signals").first()).toBeVisible();
+    await page.locator(".moments button").first().click();
+    await expect(page.locator(".thread [data-focus=true]")).toHaveCount(1);
+    await click("Close ×");
     await click("Groups");
+    await expect(page.locator(".member .signals").first()).toBeVisible();
     await page.locator(".member").first().waitFor();
     await click("Settings");
     await click("Refresh Wrapped");

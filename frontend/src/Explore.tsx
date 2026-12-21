@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { type Actions, type Pair, type Page, num } from "./api";
+import { Traits, Moments } from "./Signals";
 function List({ pairs }: { pairs: Pair[] }) {
   return (
     <>
@@ -43,6 +44,19 @@ export function Explore({
   if (page === "Activity")
     return (
       <>
+        <section>
+          <h2>{d.title}</h2>
+          <Traits traits={d.traits} />
+          <p>
+            50 marks each habit’s benchmark. Higher means it shows up more
+            often. These scores are for fun.
+          </p>
+        </section>
+        {d.moments?.length ? (
+          <section>
+            <Moments items={d.moments} replay={replay} all />
+          </section>
+        ) : null}
         <section>
           <h2>{d.day || "No sent messages"}</h2>
           <p>
@@ -105,7 +119,7 @@ export function Explore({
           <List pairs={d.months[month].top} />
         </section>
         <section>
-          <h2>{d.title}</h2>
+          <h2>Your habits</h2>
           <Stats
             items={[
               ["Days active", d.days],
@@ -199,14 +213,18 @@ export function Explore({
                   {Math.round((m.count / g.count) * 100)}%)
                 </h3>
                 <b>{m.roles.join(" · ")}</b>
+                <Traits traits={m.traits} />
                 <p>
                   {m.laughs} laughs　{m.starts} starts　{m.ghost} ghosted
                 </p>
               </div>
             ))}
             <p>
-              Ghosted counts questions before six hours of silence. Possible
-              debates use reactions and follow-ups as clues.
+              Role scores compare each person with this group. 50 is average.
+              Small samples count less. Chat killer marks an unusually long
+              pause after a busy exchange. Ghosted counts questions before six
+              hours of silence. Possible debates use reactions and follow-ups as
+              clues.
             </p>
             <div className="flex flex-wrap gap-2 mb-4">
               {g.highlights.map((h) => (
@@ -221,6 +239,7 @@ export function Explore({
             </div>
           </>
         )}
+        <Moments items={item.moments} replay={replay} />
         <button
           className="soft"
           onClick={() =>

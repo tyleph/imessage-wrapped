@@ -145,7 +145,7 @@ export function Story({
                   className="primary"
                   onClick={() => {
                     P(true);
-                    replay(s.clip!, s.name!);
+                    replay(s.clip!, s.name!, s.focus);
                   }}
                 >
                   ▶ Replay moment
