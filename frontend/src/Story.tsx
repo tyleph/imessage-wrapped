@@ -20,6 +20,10 @@ export function Story({
     asking = s.quiz && !answer,
     reduce = useReducedMotion();
   const down = useRef(0);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus();
+  }, []);
   function move(n: number) {
     if (n >= slides.length) return exit();
     set(Math.max(0, n));
@@ -40,7 +44,7 @@ export function Story({
       if (blocked) return;
       if (e.key === "Escape") exit();
       if (e.key === "ArrowLeft") move(i - 1);
-      if (e.key === "ArrowRight") move(i + 1);
+      if (e.key === "ArrowRight") asking ? A(" ") : move(i + 1);
       if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
         P((x) => !x);
@@ -60,6 +64,8 @@ export function Story({
     <div className="veil">
       <div
         className="story"
+        ref={panel}
+        tabIndex={-1}
         role="dialog"
         aria-label="Wrapped"
         style={{
@@ -162,7 +168,7 @@ export function Story({
               Share
             </button>
           )}
-          <button onClick={() => move(i + 1)}>
+          <button onClick={() => (asking ? A(" ") : move(i + 1))}>
             {last ? "Done" : "Next ›"}
           </button>
         </div>

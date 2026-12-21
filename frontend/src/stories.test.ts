@@ -9,7 +9,13 @@ test("sparse recap skips empty games", () => {
     months: [],
     hour: [],
     emoji: [],
-    sent: 1,doubles:0,late:0,days:1,year:2026,title:"Inner circle",reply:"—",
+    sent: 1,
+    doubles: 0,
+    late: 0,
+    days: 1,
+    year: 2026,
+    title: "Inner circle",
+    reply: "—",
   } as unknown as Data);
   expect(slides.every((s) => !s.quiz && !s.clip)).toBe(true);
 });
