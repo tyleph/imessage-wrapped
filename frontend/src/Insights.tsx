@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   api,
   generateYearbook,
@@ -28,15 +28,24 @@ export function Insights({
   changed: (book: Yearbook | null) => void;
 }) {
   const path = "years/" + d.year + "/" + d.id + "/ai";
-  const [selection, setSelection] = useState<YearbookSelection>(() => ({
-    friends: topFive(d),
-    conversations: !!d.sampleLimit,
-  }));
+  const [selection, setSelection] = useState<YearbookSelection>(() => {
+    const previous = d.yearbook?.friendships;
+    return {
+      friends: previous ? Object.keys(previous).map(Number) : topFive(d),
+      conversations:
+        !!d.sampleLimit &&
+        (!previous || Object.values(previous).some((f) => !!f.sources)),
+    };
+  });
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<YearbookStatus>(),
     [balance, setBalance] = useState<InviteBalance>(),
     [busy, setBusy] = useState(false),
     [err, setError] = useState("");
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (err) alert.current?.scrollIntoView({ block: "nearest" });
+  }, [err]);
   async function load() {
     setStatus(await api<YearbookStatus>(path));
   }
@@ -94,7 +103,7 @@ export function Insights({
                   status.result.text}
               </p>
               {Object.values(status.result.yearbook?.friendships ?? {}).some(
-                (f) => !f.yourPersonality,
+                (f) => f.yourPersonality === undefined,
               ) && (
                 <p>
                   This saved yearbook uses the previous format. Generate again
@@ -232,7 +241,15 @@ export function Insights({
             : "Saving each friendship as it finishes. This can take a few minutes."}
         </p>
       )}
-      {err && <p role="alert">{err}</p>}
+      {err && (
+        <p
+          ref={alert}
+          role="alert"
+          className="rounded-xl bg-red-950 p-3 text-red-100"
+        >
+          {err}
+        </p>
+      )}
     </section>
   );
 }

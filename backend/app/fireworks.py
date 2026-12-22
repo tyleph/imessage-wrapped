@@ -15,7 +15,6 @@ from pydantic import BaseModel, Field
 
 from .analytics import distinctive_words
 
-REPLAY_RADIUS = 10
 MODEL = "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
 ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions"
 # Integer units of $0.00000001. Standard serverless rates per million tokens.
@@ -31,24 +30,29 @@ Give the viewer their annual portrait across ALL chats. Base the description on 
 FRIEND_SYSTEM = (
     COMMON
     + """
-Write a mini yearbook about this friendship. You means the viewer and contact means the person named in name. Names mentioned within texts may refer to anyone. Each excerpt is separate. Missing IDs within an excerpt indicate omitted messages. Never connect a setup to a reply across gaps or attribute a reaction to the author of the message.
-title: playful and specific, under 30 characters.
-story: two short sentences (30–45 words total) based on monthly patterns or topics explicitly discussed. Never assume plans happened. Without excerpts use statistics only, never speculate about topics. Overnight texts and monthly totals combine both speakers.
-yourPersonality and theirPersonality: only a playful 2–4 word nickname for each speaker based on their own sent volume and median reply time. The app supplies the supporting statistics.
-dynamic: one sentence under 20 words. Contrast the two texting styles using measured habits or a concrete exchange. Roast: one playful sentence under 18 words. Avoid absolutes, diagnoses or repeating the storyline.
-With excerpts, choose zero to two distinct moments per category. Leave both fields empty for weak evidence. insideJoke needs a distinctive running bit on separate dates, not a greeting or routine. funniest needs setup and punchline together. unhinged needs a surprising tangent. controversial needs an explicit polarizing opinion or actual disagreement. Never turn ordinary plans into controversy. Use one sentence of 10–18 words per moment. Describe only what the cited exchange shows, using two distinctive words from the cited message without quotation marks. Omit numbers and quotes from descriptions. Do not reuse an event. No game questions."""
+Write a mini yearbook about this friendship. Always call the viewer you or your and the other person by their supplied name. Never print the labels narrator, viewer, user or contact in prose. You means the viewer and contact means the person named in name. Names mentioned within texts may refer to anyone. Each excerpt is separate. Missing IDs within an excerpt indicate omitted messages. Never connect a setup to a reply across gaps or attribute a reaction to the author of the message.
+Write about the whole sample. Dates matter more than message volume. profileScenes repeats selected rows for easy reference and is not additional evidence. topicDays counts distinct dates for words, not events. Check their meaning in context. Never infer a running theme from a single date or count repeated rows twice.
+title: capture the shared dynamic or a recurring theme in under 40 characters, never just names.
+story: connect two concrete details from different dates and preferably different months in two witty sentences (35–55 words). Show range. With only one date, describe just that day. Without excerpts use monthly patterns only.
+yourPersonality and theirPersonality: give each speaker a distinct playful role and specific example in one or two sentences. Look for patterns across dates. Use different exchanges for their examples when possible. Ignore volume, reply speed and reactions. Address the viewer as you and use the other person's name.
+dynamic: use a separate exchange to show how one person's move sets up the other's response.
+roast: one or two affectionate sentences. You can riff on the dynamic's exchange even if it happened once. No running joke required. Avoid recycling the story.
+Reserve especially funny one-offs for highlights. Never build the entire report around one anecdote. When material is sparse, narrow the claims instead of inventing more events.
+With excerpts, look for one strong moment in EACH category before looking for seconds. Leave unsupported picks empty. insideJoke needs a distinctive running bit on separate dates. funniest needs a setup and punchline together. unhinged can be an absurd tangent, dramatic overreaction or wild comparison. controversial can be a playful hot take or real disagreement, even about something trivial. Ordinary plans do not count.
+For each pick, copy a distinctive run of 3–8 consecutive words from one message into its Evidence field, without quotation marks. For inside jokes copy only the recurring phrase. Evidence is verbatim data, exempt from the narration rules. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
 )
 OVERALL_FIELDS = dict(personality=40, description=190, roast=200, punchline=200)
 FRIEND_FIELDS = dict(
     title=48,
     story=490,
-    yourPersonality=48,
-    theirPersonality=48,
-    dynamic=260,
-    roast=225,
+    yourPersonality=360,
+    theirPersonality=360,
+    dynamic=420,
+    roast=420,
 )
+PROFILE_FIELDS = ("yourPersonality", "theirPersonality", "dynamic")
 CATEGORIES = ("insideJoke", "funniest", "unhinged", "controversial")
-MOMENTS = {key + suffix: 210 for key in CATEGORIES for suffix in ("", "2")}
+MOMENTS = {key + suffix: 340 for key in CATEGORIES for suffix in ("", "2")}
 budget_lock = threading.Lock()
 
 
@@ -126,6 +130,72 @@ def narration(value, limit):
     return "" if narrator_drift(text) or has_quote(text) else text
 
 
+def reader_voice(text, name=None):
+    """Resolve internal speaker labels in saved and newly generated prose."""
+
+    def viewer(match):
+        word = "your" if match[1] else "you"
+        return (
+            word.capitalize() if match.start() == 0 or match[0][0].isupper() else word
+        )
+
+    text = re.sub(
+        r"\b(?:the )?(?:narrator|viewer|user)\b(['’]s)?", viewer, text, flags=re.I
+    )
+    text = re.sub(
+        r"\b([Yy]ou) (is|was|has|does)\b",
+        lambda m: m[1]
+        + " "
+        + {"is": "are", "was": "were", "has": "have", "does": "do"}[m[2]],
+        text,
+    )
+    if name:
+        # Keep ordinary uses such as “eye contact” and “contact the hotel”.
+        text = re.sub(
+            r"\b(?:the contact|contact(?=['’]s\b|\s+(?:into|about|kept|[a-z]+ing|said|says|had|has|was|is|replied|asked|[a-z]+ed)\b))\b",
+            lambda _: name,
+            text,
+            flags=re.I,
+        )
+    return text
+
+
+def friendship_prose(key, value):
+    """Keep independent sentences and playful labels, without inventing dialogue."""
+    value = complete_prose(value.strip(), FRIEND_FIELDS[key])
+    kept = []
+    alternate_voice = []
+    for part in re.split(r"(?<=[.!?])\s+", value):
+        part = re.sub(r"^(?:setup|punchline|roast|story):\s*", "", part, flags=re.I)
+        if not part:
+            continue
+        if key in PROFILE_FIELDS and metric_prose(part):
+            continue
+        if has_quote(part) and re.search(
+            r"""\b(?:said|says|asked|replied|texted|wrote|shouted)\b|:\s*["“‘']""",
+            part,
+            re.I,
+        ):
+            continue
+        # Perspective is a style preference. Never erase an entire section
+        # because every sentence uses a first-person pronoun.
+        if narrator_drift(part):
+            alternate_voice.append(part)
+        else:
+            kept.append(part)
+    return " ".join(kept or alternate_voice)
+
+
+def missing_sections(book, conversations):
+    required = [k for k in FRIEND_FIELDS if conversations or k not in PROFILE_FIELDS]
+    missing = [k for k in required if not book.get(k, "").strip()]
+    if "story" not in missing and normalized(book["story"]) == normalized(
+        book.get("title", "")
+    ):
+        missing.append("story")
+    return missing
+
+
 def clean_friendship(story, name):
     # Apply at read time too so existing local reports benefit without a new call.
     clean = {}
@@ -133,21 +203,14 @@ def clean_friendship(story, name):
     for key, value in story.items():
         if key in ("sources", "quote", "quote2"):
             continue
-        if key in MOMENTS or key in (
-            "dynamic",
-            "roast",
-            "yourPersonality",
-            "theirPersonality",
-        ):
-            # Legacy profiles had a 180-character limit.
-            if key in MOMENTS:
-                limit = MOMENTS[key]
-            elif key.endswith("Personality"):
-                limit = 180
-            else:
-                limit = FRIEND_FIELDS[key]
-            value = complete_prose(value, limit)
+        if key in MOMENTS:
+            value = complete_prose(value, MOMENTS[key])
+        elif key in FRIEND_FIELDS and key != "title":
+            if key.endswith("Personality") and "messages sent" in value:
+                value = value.split(" — ")[0]
+            value = friendship_prose(key, value)
         if isinstance(value, str):
+            value = reader_voice(value, name)
             # Preserve literal names like "Best Friend" across repeated reads.
             value = re.sub(
                 re.escape(name) + r"|\bFriend\b",
@@ -170,14 +233,69 @@ def clean_friendship(story, name):
                 continue
             # Older saved clips used four lines of lead-in. Recompute without
             # modifying the saved report so Show original still targets its line.
-            sources[key] = dict(source, focus=min(REPLAY_RADIUS, source["line"] % 200))
+            sources[key] = dict(source, focus=source["line"] % 200)
         clean[key] = value
+    if clean.get("story") and normalized(clean["story"]) == normalized(
+        clean.get("title", "")
+    ):
+        clean["story"] = ""
     if "sources" in story:
         clean["sources"] = sources
     return clean
 
 
-def display_result(state, sid, friends):
+def add_local_picks(story, windows):
+    """Use only snapshot metadata. Message bodies stay behind the exchange button."""
+    sources = story.get("sources")
+    if sources is None:
+        return
+    used = {source["line"] // 200 for source in sources.values()}
+    choices = {}
+    for w, window in enumerate(windows):
+        rows = window["rows"]
+        if w in used or not rows:
+            continue
+        switches = [i for i in range(1, len(rows)) if rows[i][2] != rows[i - 1][2]]
+        for i, (_, stamp, mine, taps) in enumerate(rows):
+            if "laugh" in taps:
+                choices.setdefault("😂 Got a laugh", []).append((len(switches), w, i))
+            if stamp[6:8] in ("00", "01", "02", "03", "04") and switches:
+                choices.setdefault("🌙 After midnight", []).append(
+                    (len(switches), w, i)
+                )
+        if switches:
+            choices.setdefault("🏓 Back and forth", []).append(
+                (len(switches), w, switches[len(switches) // 2])
+            )
+    for title in ("😂 Got a laugh", "🌙 After midnight", "🏓 Back and forth"):
+        if len(sources) >= 3:
+            break
+        options = [item for item in choices.get(title, []) if item[1] not in used]
+        if not options:
+            continue
+        changes, w, i = max(options)
+        turns = f"{changes} speaker change" + ("" if changes == 1 else "s")
+        if title.startswith("😂"):
+            caption = "The marked text got a laugh reaction."
+        elif title.startswith("🌙"):
+            caption = "Sent between midnight and 5 AM."
+        else:
+            caption = f"{turns} in this exchange."
+        used.add(w)
+        _, stamp, mine, _ = windows[w]["rows"][i]
+        date, clock = stamp.split()
+        sources[f"local{w}"] = dict(
+            localTitle=title,
+            localCaption=caption,
+            date=date,
+            time=clock,
+            mine=mine,
+            line=w * 200 + i,
+            focus=i,
+        )
+
+
+def display_result(state, sid, friends, samples=None):
     if state.get("sid") != sid:
         return None
     result = state.get("result")
@@ -188,14 +306,18 @@ def display_result(state, sid, friends):
         slot: clean_friendship(story, friends[int(slot)]["name"])
         for slot, story in book["friendships"].items()
     }
-    return dict(result, yearbook=dict(book, friendships=friendships))
+    for slot, story in friendships.items():
+        windows = samples[int(slot)] if samples else []
+        add_local_picks(story, windows)
+    portrait = {k: reader_voice(v) for k, v in book.items() if isinstance(v, str)}
+    return dict(result, yearbook=dict(book, **portrait, friendships=friendships))
 
 
-def current(folder, year, demo, sid, friends):
+def current(folder, year, demo, sid, friends, samples=None):
     path = folder / f'ai-{"demo" if demo else "local"}-{year}.json'
     if path.exists():
         state = json.loads(path.read_text())
-        result = display_result(state, sid, friends)
+        result = display_result(state, sid, friends, samples)
         return result.get("yearbook") if result else None
     return None
 
@@ -236,6 +358,7 @@ def parse_book(text, schema):
 
 
 class Selection(BaseModel):
+    refreshFriend: int | None = Field(default=None, ge=0)
     conversations: bool = False
     friends: list[int] = Field(default_factory=list, max_length=5)
     model_config = {"extra": "forbid"}
@@ -311,6 +434,12 @@ def complete(key, payload):
             result = dict(inputs=counts[0], outputs=counts[1])
             try:
                 choice = data["choices"][0]
+                if choice.get("finish_reason") == "content_filter" or (
+                    choice.get("message") or {}
+                ).get("refusal"):
+                    return dict(
+                        result, failure="Fireworks filtered or declined this request."
+                    )
                 if choice.get("finish_reason") == "length":
                     return dict(
                         result,
@@ -382,7 +511,65 @@ def reservation(size):
     return (size + OVERHEAD) * INPUT + MAX_OUTPUT * OUTPUT
 
 
-def friendship_request(stats, windows, texts, limit):
+def topic_days(excerpts):
+    """Count each word at most once per date, regardless of thread length."""
+    days = {}
+    for group in excerpts:
+        for _, stamp, _, text, _ in group:
+            for word in distinctive_words(text):
+                days.setdefault(word, set()).add(stamp[:5])
+    return {word: len(dates) for word, dates in days.items() if len(dates) > 1}
+
+
+def profile_scenes(excerpts, topics=None, featured=()):
+    """Pick contiguous two-speaker exchanges across dates, then months."""
+    if topics is None:
+        topics = topic_days(excerpts)
+    best = {}
+    for group in excerpts:
+        words = [distinctive_words(row[3]) for row in group]
+        for i in range(1, len(group)):
+            left, right = group[i - 1], group[i]
+            day = left[1][:5]
+            if left[0] + 1 != right[0] or left[2] == right[2] or right[1][:5] != day:
+                continue
+            depth = min(len(words[i - 1]), len(words[i]), 8)
+            if depth < 2:
+                continue
+            shared = words[i - 1] & words[i]
+            repeated = sum(word in topics for word in words[i - 1] | words[i])
+            score = depth + min(3, len(shared)) + min(4, repeated)
+            if day in best and best[day][0] >= score:
+                continue
+            start, end = i - 1, i + 1
+            if (
+                start
+                and group[start - 1][0] + 1 == left[0]
+                and group[start - 1][1][:5] == day
+            ):
+                start -= 1
+            if (
+                end < len(group)
+                and right[0] + 1 == group[end][0]
+                and group[end][1][:5] == day
+            ):
+                end += 1
+            best[day] = score, group[start:end]
+    # Keep every original excerpt for citations. Only change what gets
+    # repeated in the profile shortlist when rewriting a saved report.
+    if len(best.keys() - set(featured)) >= 2:
+        for day in featured:
+            best.pop(day, None)
+    months = set()
+    scenes = []
+    while best and len(scenes) < 6:
+        day = max(best, key=lambda d: (d[:2] not in months, best[d][0]))
+        months.add(day[:2])
+        scenes.append(best.pop(day)[1])
+    return scenes
+
+
+def friendship_request(stats, windows, texts, limit, featured=()):
     # Expand each excerpt around its focal message. Each session is separate.
     groups = []
     for window_index, window in enumerate(windows):
@@ -407,11 +594,12 @@ def friendship_request(stats, windows, texts, limit):
             groups.append((iter(sorted(lines, key=lambda x: abs(x[0] - focus))), []))
     content = dict(stats)
     if groups:
+        content = {k: stats[k] for k in ("name", "year") if k in stats}
         content["excerpts"] = []
         content["format"] = (
             "Each row is [ID, month-day and time, author, text, reactions]. "
-            "Evidence must be ID|exact phrase from that row's text, with at least "
-            "two distinctive words. For inside jokes cite the recurring phrase. "
+            "Evidence: exact phrase from one text, without ID or speaker. "
+            "Reuse two distinctive words from the phrase in the description. "
             "Never cite reactions or infer who reacted."
         )
     remaining = limit - len(serialize(content).encode())
@@ -447,10 +635,31 @@ def friendship_request(stats, windows, texts, limit):
                 409, "Not enough space for each friend. Choose fewer friends."
             )
         content["excerpts"] = excerpts
-    fields = dict(FRIEND_FIELDS)
+        # Reuse only lines already selected. Never displace messages or exceed the budget.
+        topics = topic_days(excerpts)
+        available = min(6000, limit - len(serialize(content).encode()))
+        ranked = sorted(topics, key=lambda word: (-topics[word], word))[:16]
+        if ranked:
+            summary = {word: topics[word] for word in ranked}
+            cost = len(serialize({"topicDays": summary}).encode())
+            if cost <= available:
+                content["topicDays"] = summary
+                available -= cost
+        scenes = []
+        for scene in profile_scenes(excerpts, topics, featured):
+            if (
+                len(serialize({"profileScenes": scenes + [scene]}).encode())
+                <= available
+            ):
+                scenes.append(scene)
+        if scenes:
+            content["profileScenes"] = scenes
+    fields = {
+        k: n for k, n in FRIEND_FIELDS.items() if excerpts or k not in PROFILE_FIELDS
+    }
     if excerpts:
         for k, n in MOMENTS.items():
-            fields[k + "Evidence"] = 100
+            fields[k + "Evidence"] = 110
             fields[k] = n
     payload = request(FRIEND_SYSTEM, content, fields)
     size = len(payload["messages"][1]["content"].encode())
@@ -463,39 +672,62 @@ def normalized(text):
     return " ".join(re.findall(r"\w+|[^\w\s.,!?;:'\"‘’“”]", text.casefold()))
 
 
-def profile(nickname, sent, reply):
-    # The model names the style. Only measured values describe the speaker.
-    fact = f"{sent:,} message" + ("" if sent == 1 else "s") + " sent"
-    if reply and reply != "—":
-        fact += f" · {reply} median reply"
-    return f"{nickname} — {fact}"
+def locate_exchange(windows, texts, detail, source):
+    """Verify a saved citation, recovering old mismatches only within this DM."""
+    cited = divmod(source["line"], 200)
+    anchors = distinctive_words(detail)
+    # Older reports can quote both setup and punchline on separate lines.
+    quotes = [
+        normalized(q)
+        for q in re.findall(r"""(?<!\w)["“‘'](.+?)["”’'](?!\w)""", detail)
+        if len(normalized(q).split()) >= 3
+    ]
+    candidates = []
+    for w, window in enumerate(windows):
+        bodies = [normalized(texts.get(row[0], "")) for row in window["rows"]]
+        hits = [
+            [i for i, body in enumerate(bodies) if f" {q} " in f" {body} "]
+            for q in quotes
+        ]
+        if hits:
+            if all(hits):
+                if cited[0] == w and cited[1] in hits[0]:
+                    return cited
+                candidates.extend((w, i) for i in hits[0])
+            continue
+        for i, body in enumerate(bodies):
+            shared = anchors & distinctive_words(body)
+            if (w, i) == cited and len(shared) >= 2:
+                return cited
+            mine = window["rows"][i][2]
+            if len(shared) >= 3 and source.get("mine", mine) == mine:
+                candidates.append((w, i))
+    if len(candidates) == 1:
+        return candidates[0]
+    raise HTTPException(
+        404, "Couldn’t reliably match this highlight to saved messages."
+    )
+
+
+def metric_prose(value):
+    return bool(
+        re.search(
+            r"\b(?:median|follow[- ]?ups?|reply (?:speed|time)|"
+            r"response (?:speed|time)|message (?:count|volume)|messages sent|"
+            r"(?:fast|slow|quick|instant) (?:replies|texter)|\d+[smh])\b|"
+            r"\d[\d,]* (?:messages?|texts?|replies)",
+            value,
+            re.I,
+        )
+    )
 
 
 def ground_moments(book, payload):
     content = json.loads(payload["messages"][1]["content"])
     name = content.get("name", "Them")
-    if "youSent" in content:
-        sent = content["youSent"]
-        for key in ("story", "dynamic", "roast"):
-            book[key] = narration(book[key], FRIEND_FIELDS[key])
-        if not book["story"]:
-            book["story"] = (
-                f"You exchanged {content['exchanged']:,} messages with {name}."
-            )
-        for key in ("yourPersonality", "theirPersonality"):
-            label = book[key]
-            if len(label.split()) > 4 or narrator_drift(label) or has_quote(label):
-                book[key] = "Texting style"
-        book["yourPersonality"] = profile(
-            book["yourPersonality"], sent, content["medianYourReply"]
-        )
-        book["theirPersonality"] = profile(
-            book["theirPersonality"],
-            content["exchanged"] - sent,
-            content["medianTheirReply"],
-        )
     excerpts = content.get("excerpts", [])
     if not excerpts:
+        book.update(dict.fromkeys(PROFILE_FIELDS, ""))
         return clean_friendship(book, name)
 
     lines = {
@@ -508,20 +740,33 @@ def ground_moments(book, payload):
     for kind in MOMENTS:
         evidence = book.pop(kind + "Evidence").strip()
         detail = narration(book.pop(kind), MOMENTS[kind])
-        citation = re.fullmatch(r"#?([0-9]{1,8})\s*\|(.+)", evidence)
-        if not detail or not citation:
+        if not detail or not evidence:
             continue
-        n = int(citation[1])
-        if n not in lines:
-            continue
+        citation = re.fullmatch(r"#?([0-9]{1,8})(?:\s*\|(.+))?", evidence)
+        if citation:
+            # A supplied ID must be correct. Never repair it with another date.
+            n = int(citation[1])
+            if n not in lines or (kind.startswith("insideJoke") and not citation[2]):
+                continue
+            _, author, text = lines[n]
+            phrase = re.split(r"\s+#?\d+\s*\|", citation[2] or text, maxsplit=1)[
+                0
+            ].strip()
+            speaker = "You" if author == "you" else name
+            if normalized(phrase) not in text:
+                phrase = re.sub(rf"^{re.escape(speaker)}:? +", "", phrase, flags=re.I)
+        else:
+            phrase = normalized(evidence)
+            needle = f" {phrase} "
+            matches = [i for i, (_, _, body) in lines.items() if needle in f" {body} "]
+            if not matches or (
+                not kind.startswith("insideJoke")
+                and (len(matches) != 1 or len(phrase.split()) < 3)
+            ):
+                continue
+            n = matches[-1]
         stamp, author, text = lines[n]
         date, clock = stamp.split()
-        # Never reassign a bad ID to a plausible match elsewhere. Accept a
-        # redundant speaker prefix only if it agrees with the source author.
-        phrase = re.split(r"\s+#?\d+\s*\|", citation[2], maxsplit=1)[0].strip()
-        speaker = "You" if author == "you" else name
-        if normalized(phrase) not in text:
-            phrase = re.sub(rf"^{re.escape(speaker)}:? +", "", phrase, flags=re.I)
         needle = f" {normalized(phrase)} "
         if needle not in f" {text} " or text in used:
             continue
@@ -542,7 +787,7 @@ def ground_moments(book, payload):
         used.add(text)
         sources[kind] = dict(
             line=n,
-            focus=min(REPLAY_RADIUS, n % 200),
+            focus=n % 200,
             date=date,
             time=clock,
             mine=author == "you",
@@ -563,7 +808,7 @@ def plan_friends(jobs, texts, cache):
         )
         source = fingerprint(payload)
         hit = cache.get(source)
-        if hit:
+        if hit and not missing_sections(hit["book"], bool(counts["excerpts"])):
             planned[slot] = (source, None, dict(hit["counts"], cached=True), 0)
         else:
             pending.append((size, slot, source, payload, counts))
@@ -579,7 +824,7 @@ def plan_friends(jobs, texts, cache):
     return {slot: planned[slot] for slot in jobs}
 
 
-def annual_roast(setup, punchline):
+def sentence_pair(setup, punchline):
     def sentence(text):
         first = re.split(r"(?<=[.?!])\s+", text, maxsplit=1)[0]
         first = first[:1].upper() + first[1:]
@@ -605,7 +850,7 @@ def finish_portrait(portrait, totals):
         )
     punchline = portrait.pop("punchline")
     if portrait["roast"] and punchline:
-        portrait["roast"] = annual_roast(portrait["roast"], punchline)
+        portrait["roast"] = sentence_pair(portrait["roast"], punchline)
     else:
         portrait["roast"] = ""
     return portrait
@@ -650,6 +895,19 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
     def prepare(year, sid, selection):
         snap, path, state = context(year, sid)
         data = snap["data"]
+        target = selection.refreshFriend
+        if target is not None:
+            saved = (state.get("result") or {}).get("yearbook", {})
+            prior = saved.get("friendships", {}).get(str(target))
+            if (
+                state.get("sid") != sid
+                or not prior
+                or selection.friends != [target]
+                or selection.conversations != ("sources" in prior)
+            ):
+                raise HTTPException(
+                    409, "Report or sharing settings changed. Reload the yearbook."
+                )
         if selection.conversations and selection.friends and snap.get("version") != 6:
             raise HTTPException(
                 409, "Refresh Wrapped to enable the new conversation sampler."
@@ -697,10 +955,29 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
         ]
         texts = message_texts(year, demo, ids) if ids else {}
         cache = state.setdefault("analyses", {})
+        # Explicit rewrites bypass exactly one cache entry, without reserving
+        # or constructing an annual portrait request.
+        if target is not None:
+            slot = str(target)
+            key = credential(store())
+            args = (*jobs[slot], texts, MAX_CONTENT_BYTES)
+            payload, counts, size = friendship_request(*args)
+            # Key the replacement to the original selection so a later full
+            # generation can reuse it. Approval binds the actual outgoing payload.
+            source = fingerprint(payload)
+            featured = {ref.get("date") for ref in prior.get("sources", {}).values()}
+            if featured:
+                payload, counts, size = friendship_request(*args, featured=featured)
+            reserve = reservation(size)
+            plan = {slot: (source, payload, dict(counts, cached=False), reserve)}
+            digest = fingerprint(
+                ["refreshFriend", target, saved, plan, invite_parts(key)]
+            )
+            return path, state, None, plan, key, False, reserve, digest
         plan = plan_friends(jobs, texts, cache)
         known = {
-            slot: cache[source]["book"] if source in cache else None
-            for slot, (source, _, _, _) in plan.items()
+            slot: cache[source]["book"] if payload is None else None
+            for slot, (source, payload, _, _) in plan.items()
         }
         final = overall_request(content, known)
         cached = all(known.values()) and fingerprint(final) in state.get(
@@ -727,7 +1004,9 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             hasCache=bool(
                 state.get("analyses") or state.get("result") or state.get("portraits")
             ),
-            result=display_result(state, sid, snap["data"]["friends"]),
+            result=display_result(
+                state, sid, snap["data"]["friends"], snap.get("samples")
+            ),
         )
 
     @app.post(prefix + "/balance")
@@ -824,9 +1103,15 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                             result["text"],
                             payload["response_format"]["json_schema"]["schema"],
                         )
+                    except json.JSONDecodeError:
+                        raise HTTPException(
+                            502,
+                            "Fireworks returned invalid JSON. Completed analyses retained.",
+                        ) from None
                     except (ValueError, TypeError):
                         raise HTTPException(
-                            502, "Invalid AI result. Completed analyses retained."
+                            502,
+                            "AI response did not match the required fields or lengths. Completed analyses retained.",
                         ) from None
                 except HTTPException as exc:
                     if exc.status_code in (402, 403):
@@ -844,26 +1129,40 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             for slot, (source, payload, counts, hold) in plan.items():
                 if payload:
                     book = ground_moments(call(payload, hold), payload)
-                    state["analyses"][source] = dict(book=book, counts=counts)
+                    # A local prose check must not stop the other friends or
+                    # discard the yearbook. Only complete reports are reusable.
+                    if not missing_sections(book, bool(counts["excerpts"])):
+                        state["analyses"][source] = dict(book=book, counts=counts)
                     save(path, state)
-                analyses[slot] = state["analyses"][source]["book"]
-            final = overall_request(totals, analyses)
-            identity = fingerprint(final)
-            portraits = state.setdefault("portraits", {})
-            if identity not in portraits:
-                portraits[identity] = finish_portrait(call(final, RESERVE), totals)
+                    analyses[slot] = book
+                else:
+                    analyses[slot] = state["analyses"][source]["book"]
+            if approval.refreshFriend is not None:
+                previous = state["result"]["yearbook"]
+                yearbook = dict(
+                    previous, friendships={**previous["friendships"], **analyses}
+                )
+            else:
+                final = overall_request(totals, analyses)
+                identity = fingerprint(final)
+                portraits = state.setdefault("portraits", {})
+                if identity not in portraits:
+                    portraits[identity] = finish_portrait(call(final, RESERVE), totals)
+                yearbook = dict(**portraits[identity], friendships=analyses)
             answer = dict(
                 **usage,
                 cost=(state["spent"] - start) / 1e8,
-                yearbook=dict(**portraits[identity], friendships=analyses),
+                yearbook=yearbook,
             )
             state.pop("lastFailure", None)
             state.pop("digest", None)
             state.update(result=answer, sid=sid)
             with snapshot_lock:
+                snap, _, _ = context(year, sid)
                 save(path, state)
-                context(year, sid)
-            return answer
+            return display_result(
+                state, sid, snap["data"]["friends"], snap.get("samples")
+            )
         finally:
             budget_lock.release()
 

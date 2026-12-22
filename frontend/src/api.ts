@@ -16,7 +16,15 @@ export type FriendStory = Partial<Record<PickKind | `${PickKind}2`, string>> & {
   dynamic?: string;
   sources?: Record<
     string,
-    { focus: number; date: string; line: number; time?: string; mine?: boolean }
+    {
+      focus: number;
+      date: string;
+      localTitle?: string;
+      localCaption?: string;
+      line: number;
+      time?: string;
+      mine?: boolean;
+    }
   >;
   yourPersonality?: string;
   theirPersonality?: string;
@@ -90,7 +98,13 @@ export type Info = {
   data: Data | null;
   demo: boolean;
 };
-export type Line = { who: string; text: string; time: string; mine: boolean };
+export type Line = {
+  focus?: boolean;
+  who: string;
+  text: string;
+  time: string;
+  mine: boolean;
+};
 export type Card = {
   title: string;
   value: string;
@@ -155,7 +169,11 @@ type Preparation = {
 
 export type InviteBalance = { spent: number; limit: number; reserve: number };
 
-export type YearbookSelection = { friends: number[]; conversations: boolean };
+export type YearbookSelection = {
+  friends: number[];
+  conversations: boolean;
+  refreshFriend?: number;
+};
 export async function generateYearbook(
   path: string,
   status: YearbookStatus,

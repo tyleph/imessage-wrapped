@@ -21,7 +21,10 @@ def setup(tmp_path, monkeypatch):
     def fake(key, payload):
         calls.append(payload)
         fields = payload["response_format"]["json_schema"]["schema"]["properties"]
-        book = {field: "Fictional " + field for field in fields}
+        book = {
+            field: "Fictional " + field if spec["minLength"] else ""
+            for field, spec in fields.items()
+        }
         if "insideJoke" in fields:
             excerpts = json.loads(payload["messages"][1]["content"])["excerpts"]
             match = next(
@@ -30,7 +33,7 @@ def setup(tmp_path, monkeypatch):
             if match:
                 book["insideJokeEvidence"] = f"{match[0]}|cereal soup"
                 book["insideJoke"] = "Another round of the cereal soup debate."
-            book["unhingedEvidence"] = "this line never existed"
+            book["unhingedEvidence"] = "999999"
         return dict(inputs=1100, outputs=50, text=json.dumps(book))
 
     monkeypatch.setattr(fw, "complete", fake)
@@ -81,10 +84,12 @@ def test_individual_then_overall_and_incremental_cache(setup):
             and "friends" not in content
         )
         assert any(line[2] == "contact" for w in content["excerpts"] for line in w)
-        assert (
-            sum(content["monthlyExchanges"].values())
-            == d["friends"][int(slot)]["count"]
-        )
+        assert set(content) - {"profileScenes", "topicDays"} == {
+            "name",
+            "year",
+            "format",
+            "excerpts",
+        }
         assert 0 < sum(map(len, content["excerpts"])) <= 2000
     final = json.loads(calls[-1]["messages"][1]["content"])
     assert set(final["friends"]) == {"1", "4"}
@@ -213,7 +218,13 @@ def test_provider_contract(monkeypatch):
     assert fw.complete("example", {})["text"] == "Hello"
 
 
-def test_truncated_output_charged_by_usage(setup, monkeypatch):
+@pytest.mark.parametrize(
+    "finish,detail",
+    [("length", "token limit"), ("content_filter", "filtered or declined")],
+)
+def test_incomplete_provider_output_charged_by_usage(
+    setup, monkeypatch, finish, detail
+):
     import httpx
 
     c, p, _, _ = setup
@@ -226,7 +237,7 @@ def test_truncated_output_charged_by_usage(setup, monkeypatch):
         return httpx.Response(
             200,
             json=dict(
-                choices=[dict(finish_reason="length", message=dict(content=None))],
+                choices=[dict(finish_reason=finish, message=dict(content=None))],
                 usage=dict(prompt_tokens=800, completion_tokens=fw.MAX_OUTPUT),
             ),
         )
@@ -235,7 +246,7 @@ def test_truncated_output_charged_by_usage(setup, monkeypatch):
     ticket = c.post(p + "/prepare", json={}).json()["approval"]
     response = c.post(p + "/generate", json=dict(approval=ticket, confirmed=True))
     assert response.status_code == 502
-    assert "token limit" in response.json()["detail"]
+    assert detail in response.json()["detail"]
     assert (
         c.get(p).json()["spent"] == (800 * fw.INPUT + fw.MAX_OUTPUT * fw.OUTPUT) / 1e8
     )
@@ -328,7 +339,7 @@ def test_five_friend_limit_and_profiles(setup):
     c, p, d, calls = setup
     assert c.post(p + "/prepare", json={"friends": list(range(6))}).status_code == 422
     assert not calls
-    _, r = generate(c, p, dict(friends=[1, 2, 3, 4, 5]))
+    _, r = generate(c, p, dict(friends=[1, 2, 3, 4, 5], conversations=True))
     yearbook = r.json()["yearbook"]
     assert len(calls) == 6 and len(yearbook["friendships"]) == 5
     assert yearbook["roast"] == "Fictional roast. Fictional punchline."
@@ -369,7 +380,7 @@ def test_matching_joined_evidence_and_multiple_picks():
 
 def test_roast_joins_two_complete_sentences():
     assert (
-        fw.annual_roast("you start every plan. More.", "then disappear!")
+        fw.sentence_pair("you start every plan. More.", "then disappear!")
         == "You start every plan. Then disappear!"
     )
 
@@ -554,28 +565,40 @@ def test_callback_requires_distinctive_words_on_separate_days():
     )
 
 
-def test_measured_personality_evidence_in_stats_only_mode(setup):
+def test_stats_only_does_not_infer_personality_from_metadata(setup):
     c, p, d, calls = setup
     _, result = generate(c, p, dict(friends=[0]))
-    friend = d["friends"][0]
     story = result.json()["yearbook"]["friendships"]["0"]
-    assert f'{friend["sent"]:,} messages sent' in story["yourPersonality"]
+    assert not story["dynamic"] and "sources" not in story
+    assert not story["yourPersonality"] and not story["theirPersonality"]
+    assert "excerpts" not in calls[0]["messages"][1]["content"]
     assert (
-        f'{friend["count"]-friend["sent"]:,} messages sent' in story["theirPersonality"]
+        "yourPersonality"
+        not in calls[0]["response_format"]["json_schema"]["schema"]["properties"]
     )
-    assert friend["their"] in story["theirPersonality"]
-    assert "sources" not in story
 
 
-def test_old_yearbook_replay_keeps_focus_with_more_context(setup, tmp_path):
+def test_old_yearbook_replay_keeps_focus_with_more_context(
+    setup, tmp_path, monkeypatch
+):
     c, p, d, _ = setup
     year = d["year"]
     snap = api.read(year, True)
     window, rows = next(
         (i, w["rows"]) for i, w in enumerate(snap["samples"][0]) if len(w["rows"]) >= 21
     )
+    texts = {
+        rows[2][0]: "Midnight pancake delivery",
+        rows[5][0]: "Bring maple syrup",
+        rows[10][0]: "The runaway garden gnome",
+    }
+    monkeypatch.setattr(api, "message_texts", lambda *_: texts)
     source = dict(line=window * 200 + 10, focus=4)
-    story = dict(funniest="A fictional moment", sources=dict(funniest=source))
+    story = dict(
+        funniest="The runaway garden gnome.",
+        funniest2="Setup: ‘Midnight pancake delivery’ Punchline: ‘Bring maple syrup’",
+        sources=dict(funniest=source, funniest2=dict(line=window * 200, focus=0)),
+    )
     state = dict(
         sid=d["id"], spent=0, result=dict(yearbook=dict(friendships={"0": story}))
     )
@@ -583,12 +606,20 @@ def test_old_yearbook_replay_keeps_focus_with_more_context(setup, tmp_path):
     report = c.get(p).json()["result"]["yearbook"]["friendships"]["0"]
     focus = report["sources"]["funniest"]["focus"]
     replay = c.get(p.removesuffix("/ai") + "/replays/ai-0-funniest").json()
-    assert len(replay) == 21 and focus == 10
+    assert len(replay) == len(rows) and focus == 10
     assert replay[focus]["time"] == rows[10][1]
-    assert (
-        replay[focus]["text"]
-        == api.message_texts(year, True, [rows[10][0]])[rows[10][0]]
-    )
+    assert replay[focus]["text"] == "The runaway garden gnome"
+    url = p.removesuffix("/ai") + "/replays/ai-0-funniest2"
+    recovered = c.get(url).json()
+    assert [i for i, row in enumerate(recovered) if row["focus"]] == [2]
+    assert recovered[5]["text"] == "Bring maple syrup"
+    texts[rows[3][0]] = "Midnight pancake delivery"
+    assert c.get(url).status_code == 404  # Ambiguous setup.
+    del texts[rows[3][0]]
+    del texts[rows[5][0]]
+    assert c.get(url).status_code == 404  # Missing punchline.
+    texts.clear()
+    assert c.get(url).status_code == 404
 
 
 def test_budget_preserves_exchange_context_and_speaker_boundaries():
@@ -636,3 +667,406 @@ def test_bad_portrait_falls_back_to_measured_facts():
     assert portrait["description"] == "You sent 70 messages across 12 active days."
     assert not portrait["roast"]
     assert "punchline" not in portrait
+
+
+def test_two_sentence_friendship_and_simple_highlight_citations():
+    windows = [
+        dict(focus=0, rows=[["a", "05-01 11:00", True, []]]),
+        dict(focus=0, rows=[["b", "05-03 12:00", False, []]]),
+    ]
+    payload, _, _ = fw.friendship_request(
+        dict(name="Sam"),
+        windows,
+        {"a": "Petition to elect a raccoon mayor", "b": "Cold pizza beats pancakes"},
+        fw.MAX_CONTENT_BYTES,
+    )
+    schema = payload["response_format"]["json_schema"]["schema"]
+    book = {
+        key: "" if not spec["minLength"] else "Test"
+        for key, spec in schema["properties"].items()
+    }
+    book.update(
+        story="May brought municipal politics into the chat. The only candidate was a raccoon.",
+        dynamic="You started a campaign. Sam brought breakfast.",
+        roast="Two debates in three days. Nobody thought to invite a moderator.",
+        unhingedEvidence="0",
+        unhinged="You nominated a raccoon mayor. The campaign practically writes itself.",
+        controversialEvidence="200",
+        controversial="Sam backed cold pizza over pancakes. Breakfast may never recover.",
+    )
+    result = fw.ground_moments(fw.parse_book(json.dumps(book), schema), payload)
+    assert set(result["sources"]) == {"unhinged", "controversial"}
+    for key in ("story", "dynamic", "roast"):
+        assert result[key] == book[key]
+        assert key + "FollowUp" not in result
+    assert result["unhinged"] == book["unhinged"]
+    assert result["controversial"] == book["controversial"]
+    book["unhingedEvidence"] = "200"
+    assert "unhinged" not in fw.ground_moments(book, payload)
+
+
+def test_quoted_evidence_is_located_locally_without_guessing():
+    phrase = "cold pizza beats pancakes"
+    detail = "Cold pizza beats pancakes. Breakfast has filed an appeal."
+    pick = grounded_pick(["rainy walk", phrase], "controversial", phrase, detail)
+    assert pick["sources"]["controversial"]["line"] == 200
+    assert "Evidence" not in str(pick)
+    for texts in [[phrase, phrase], ["waffle", "toast"]]:
+        assert not grounded_pick(texts, "controversial", phrase, detail)["sources"]
+    callback = grounded_pick([phrase, phrase], "insideJoke", phrase, detail)
+    assert callback["sources"]["insideJoke"]["line"] == 200
+
+
+def test_empty_saved_picks_get_real_exchanges_on_read(setup, tmp_path):
+    c, p, data, _ = setup
+    year = data["year"]
+    snap = api.read(year, True)
+    story = dict(
+        sources={},
+        dynamic="You send 50 follow-ups with a 12s reply.",
+        yourPersonality="Pancake advocate — 200 messages sent · 5s median reply",
+    )
+    state = dict(
+        sid=data["id"], spent=0, result=dict(yearbook=dict(friendships={"0": story}))
+    )
+    path = tmp_path / f"ai-demo-{year}.json"
+    fw.save(path, state)
+    report = c.get(p).json()["result"]["yearbook"]["friendships"]["0"]
+    assert report["yourPersonality"] == "Pancake advocate"
+    assert not report["dynamic"]
+    assert report["sources"]
+    assert json.loads(path.read_text()) == state
+    for kind, source in report["sources"].items():
+        assert source["localTitle"]
+        w, i = divmod(source["line"], 200)
+        rows = snap["samples"][0][w]["rows"]
+        replay = c.get(p.removesuffix("/ai") + "/replays/ai-0-" + kind).json()
+        assert len(replay) == len(rows)
+        assert replay[i]["focus"] and replay[i]["time"] == rows[i][1]
+
+
+def test_profiles_use_the_conversation_not_stat_suffixes():
+    payload, _, _ = fw.friendship_request(
+        dict(name="Sam", youSent=292, medianYourReply="2m"),
+        [
+            dict(
+                focus=0,
+                rows=[["a", "01-01 13:00", True, []], ["b", "01-01 13:10", False, []]],
+            )
+        ],
+        {
+            "a": "Should we elect a raccoon mayor?",
+            "b": "Only if the trash cans get a vote.",
+        },
+        fw.MAX_CONTENT_BYTES,
+    )
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    assert "medianYourReply" not in payload["messages"][1]["content"]
+    story = dict.fromkeys(fields, "")
+    story.update(
+        story="A raccoon ran for mayor.",
+        dynamic="You pitch a raccoon mayor. Sam is already counting the trash can vote.",
+        yourPersonality="You see a raccoon and immediately start drafting campaign posters.",
+        theirPersonality="Sam takes your absurd premise seriously enough to ask about voting rights.",
+    )
+    result = fw.ground_moments(story.copy(), payload)
+    for key in ("yourPersonality", "theirPersonality"):
+        assert result[key] == story[key]
+    assert result["dynamic"] == story["dynamic"]
+
+
+def test_saved_profiles_preserve_good_sentences_and_resolve_roles():
+    story = dict(
+        story="The narrator was surprised, with contact revealing the plot to the narrator.",
+        dynamic="The narrator’s idea became the contact’s punchline.",
+        yourPersonality="You turn a grocery list into a heist. I loved it.",
+        theirPersonality="Their median reply is 8s.",
+        sources={},
+    )
+    state = dict(sid="s", result=dict(yearbook=dict(friendships={"0": story})))
+    rows = [["a", "04-01 14:00", True, []], ["b", "04-01 14:02", False, ["laugh"]]]
+    report = fw.display_result(state, "s", [dict(name="Sam")], [[dict(rows=rows)]])
+    duo = report["yearbook"]["friendships"]["0"]
+    assert duo["story"] == "You were surprised, with Sam revealing the plot to you."
+    assert duo["dynamic"] == "Your idea became Sam’s punchline."
+    assert duo["yourPersonality"] == "You turn a grocery list into a heist."
+    assert not duo["theirPersonality"]
+    assert (
+        fw.reader_voice("Make eye contact and contact the hotel.", "Sam")
+        == "Make eye contact and contact the hotel."
+    )
+    assert "narrator" in story["story"]
+
+
+def test_highlight_captions_describe_the_selected_sample():
+    def window(hour, taps, turns):
+        return dict(
+            rows=[
+                [str(i), f"10-01 {hour}:30", bool(i % 2), taps if i == 0 else []]
+                for i in range(turns + 1)
+            ]
+        )
+
+    story = dict(sources={})
+    fw.add_local_picks(
+        story, [window("12", ["laugh"], 3), window("01", [], 2), window("09", [], 5)]
+    )
+    picks = story["sources"]
+    assert all(len(pick["localCaption"]) < 50 for pick in picks.values())
+    assert "laugh reaction" in picks["local0"]["localCaption"]
+    assert "midnight and 5 AM" in picks["local1"]["localCaption"]
+    assert "5 speaker changes" in picks["local2"]["localCaption"]
+
+
+def test_paired_profiles_keep_the_scene_if_the_role_is_unusable():
+    texts = {
+        "a": "The office fern needs an emergency meeting!!!",
+        "b": "Try moving that fern away from the radiator first.",
+    }
+    windows = [
+        dict(
+            focus=0,
+            rows=[
+                ["a", "01-01 12:00", False, ["laugh"]],
+                ["b", "01-01 12:01", True, ["love"]],
+            ],
+        )
+    ]
+    payload, _, size = fw.friendship_request(
+        dict(name="Sam"), windows, texts, fw.MAX_CONTENT_BYTES
+    )
+    content = json.loads(payload["messages"][1]["content"])
+    assert content["profileScenes"] == content["excerpts"]
+    assert size == len(payload["messages"][1]["content"].encode())
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    book = dict.fromkeys(fields, "")
+    book.update(
+        story="The office fern had a rough week.",
+        yourPersonality="You’re the “plant paramedic.” You prescribed a little distance from the radiator.",
+        theirPersonality="I was worried about the fern. Sam called an emergency meeting over a houseplant.",
+        dynamic="You found a new spot for the fern. Sam turned the office fern into a boardroom emergency.",
+        roast="Setup: I was worried. Punchline: The fern has a better benefits package than either of you.",
+    )
+    assert not any(key.endswith(("FollowUp", "Example")) for key in fields)
+    result = fw.ground_moments(book.copy(), payload)
+    assert result["yourPersonality"] == book["yourPersonality"]
+    assert (
+        result["theirPersonality"]
+        == "Sam called an emergency meeting over a houseplant."
+    )
+    assert (
+        result["roast"] == "The fern has a better benefits package than either of you."
+    )
+    assert result["dynamic"] == book["dynamic"]
+
+
+def test_profile_scenes_do_not_cross_gaps_or_speakers():
+    a = [0, "01-01 12:00", "you", "The raccoon needs legal counsel", []]
+    b = [2, "01-01 12:03", "contact", "Send the raccoon a lawyer", []]
+    assert not fw.profile_scenes([[a, b]])
+    b[0] = 1
+    assert not fw.profile_scenes([[a], [b]])
+    b[2] = "you"
+    assert not fw.profile_scenes([[a, b]])
+
+
+def test_first_person_prose_does_not_abort_generation(setup, monkeypatch):
+    c, p, d, calls = setup
+    original = fw.complete
+    prose = {
+        "yourPersonality": "We get a campaign manager whenever you open the group chat.",
+        "theirPersonality": "Our resident pollster wants to count the raccoon vote.",
+        "dynamic": "We have a candidate and a campaign team.",
+        "roast": "Our election is now in the paws of the electorate.",
+    }
+
+    def first_person(key, payload):
+        result = original(key, payload)
+        if len(calls) == 2:
+            result["text"] = json.dumps(dict(json.loads(result["text"]), **prose))
+        return result
+
+    monkeypatch.setattr(fw, "complete", first_person)
+    sel = dict(friends=[0, 1, 2], conversations=True)
+    _, response = generate(c, p, sel)
+    assert response.is_success and len(calls) == 4
+    friends = response.json()["yearbook"]["friendships"]
+    assert len(friends) == 3
+    assert all(friends["1"][k] == v for k, v in prose.items())
+    prepared, retry = generate(c, p, sel)
+    assert prepared["cached"] and retry.is_success and len(calls) == 4
+
+
+@pytest.mark.parametrize(
+    "failed_key", ["story", "roast", "yourPersonality", "theirPersonality", "dynamic"]
+)
+def test_incomplete_friend_does_not_block_others_or_get_cached(
+    setup, monkeypatch, failed_key
+):
+    c, p, d, calls = setup
+    original = fw.complete
+
+    def partial(key, payload):
+        result = original(key, payload)
+        if len(calls) == 2:
+            book = json.loads(result["text"])
+            book[failed_key] = (
+                book["title"] if failed_key == "story" else "Left unfinished with"
+            )
+            result["text"] = json.dumps(book)
+        return result
+
+    monkeypatch.setattr(fw, "complete", partial)
+    sel = dict(friends=[0, 1, 2], conversations=True)
+    _, response = generate(c, p, sel)
+    assert response.is_success and len(calls) == 4
+    friends = response.json()["yearbook"]["friendships"]
+    assert len(friends) == 3 and not friends["1"][failed_key]
+    assert not fw.missing_sections(friends["2"], True)
+    state = json.loads(next(api.PRIVATE.glob("ai-demo-*.json")).read_text())
+    assert len(state["analyses"]) == 2 and "lastFailure" not in state
+    _, retry = generate(c, p, sel)
+    assert retry.is_success and len(calls) == 6
+    assert calls[1] == calls[4]
+    for report in retry.json()["yearbook"]["friendships"].values():
+        assert not fw.missing_sections(report, True)
+
+
+def test_duplicate_saved_title_never_displays_as_story():
+    saved = dict(
+        title="Sam & Riley", story="Sam & Riley", dynamic="You debated cereal."
+    )
+    report = fw.clean_friendship(saved, "Sam")
+    assert not report["story"] and report["dynamic"] == saved["dynamic"]
+    assert saved["story"] == saved["title"]
+
+
+@pytest.mark.parametrize(
+    "text,detail",
+    [("invalid", "invalid JSON"), ('{"extra":"hidden text"}', "required fields")],
+)
+def test_bad_structure_is_not_a_missing_section(setup, monkeypatch, text, detail):
+    c, p, _, _ = setup
+    monkeypatch.setattr(
+        fw, "complete", lambda *_: dict(inputs=10, outputs=10, text=text)
+    )
+    _, response = generate(c, p, dict(friends=[0], conversations=True))
+    assert response.status_code == 502 and detail in response.json()["detail"]
+    assert "hidden text" not in response.json()["detail"]
+
+
+def test_contact_in_story_uses_supplied_name():
+    story = dict(
+        title="The workshop",
+        story="You talked contact into pottery. Contact kept proposing bigger mugs.",
+    )
+    assert (
+        fw.clean_friendship(story, "Sam")["story"]
+        == "You talked Sam into pottery. Sam kept proposing bigger mugs."
+    )
+
+
+def test_scene_ranking_counts_dates_not_message_volume():
+    def pair(day, subject):
+        return [
+            [
+                0,
+                day + " 14:00",
+                "you",
+                f"Should the {subject} captain recruit another goalie?",
+                [],
+            ],
+            [
+                1,
+                day + " 14:05",
+                "contact",
+                f"The {subject} captain needs cleaner jerseys.",
+                [],
+            ],
+        ]
+
+    excerpts = [pair("01-01", "robot")] * 20 + [
+        pair("01-04", "soccer"),
+        pair("03-18", "soccer"),
+        pair("07-11", "sailing"),
+    ]
+    days = fw.topic_days(excerpts)
+    assert "robot" not in days and days["soccer"] == 2
+    scenes = fw.profile_scenes(excerpts, days)
+    fresh = fw.profile_scenes(excerpts, days, featured={"01-01"})
+    assert len(fresh) == 3 and all(scene[0][1][:5] != "01-01" for scene in fresh)
+    assert len(scenes) == 4
+    assert len({scene[0][1][:2] for scene in scenes[:3]}) == 3
+    assert len({scene[0][1][:5] for scene in scenes}) == 4
+    assert not fw.profile_scenes([[excerpts[0][0], excerpts[-1][1]]])
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_refresh_single_friend_replaces_only_selected_report(
+    setup, monkeypatch, include
+):
+    c, p, d, calls = setup
+    _, initial = generate(c, p, dict(friends=[0, 1], conversations=include))
+    original = initial.json()["yearbook"]
+    fake = fw.complete
+
+    def revised(key, payload):
+        result = fake(key, payload)
+        result["text"] = json.dumps(
+            dict(json.loads(result["text"]), title="The return of the raccoon")
+        )
+        return result
+
+    monkeypatch.setattr(fw, "complete", revised)
+    selection = dict(refreshFriend=0, friends=[0], conversations=include)
+    prepared, response = generate(c, p, selection)
+    assert response.is_success and not prepared["cached"]
+    assert len(calls) == 4
+    content = json.loads(calls[-1]["messages"][1]["content"])
+    assert content["name"] == d["friends"][0]["name"]
+    assert ("excerpts" in content) == include and "friends" not in content
+    updated = response.json()["yearbook"]
+    assert updated["friendships"]["0"]["title"] == "The return of the raccoon"
+    assert updated["friendships"]["1"] == original["friendships"]["1"]
+    assert {**updated, "friendships": {}} == {**original, "friendships": {}}
+    assert c.get(p).json()["result"]["yearbook"] == updated
+    assert (
+        c.get(p.removesuffix("/ai").rsplit("/", 1)[0]).json()["data"]["yearbook"]
+        == updated
+    )
+    assert response.json()["cost"] == 0.000065
+    _, again = generate(c, p, selection)
+    assert again.is_success and len(calls) == 5
+
+
+def test_refresh_friend_requires_existing_slot_matching_mode_and_approval(
+    setup, monkeypatch
+):
+    c, p, d, calls = setup
+    one = dict(refreshFriend=0, friends=[0], conversations=True)
+    assert c.post(p + "/prepare", json=one).status_code == 409
+    _, initial = generate(c, p, dict(friends=[0, 1], conversations=True))
+    for invalid in (
+        dict(one, friends=[1]),
+        dict(one, friends=[0, 1]),
+        dict(one, conversations=False),
+        dict(one, refreshFriend=2, friends=[2]),
+    ):
+        assert c.post(p + "/prepare", json=invalid).status_code == 409
+    token = c.post(p + "/prepare", json=one).json()["approval"]
+    assert (
+        c.post(
+            p + "/generate",
+            json=dict(one, refreshFriend=None, approval=token, confirmed=True),
+        ).status_code
+        == 409
+    )
+    assert len(calls) == 3
+
+    def failed(*args):
+        raise fw.HTTPException(502, "Fictional outage")
+
+    monkeypatch.setattr(fw, "complete", failed)
+    _, result = generate(c, p, one)
+    assert result.status_code == 502
+    assert c.get(p).json()["result"] == initial.json()

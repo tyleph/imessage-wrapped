@@ -37,7 +37,7 @@ export function Moments({
       <p>
         {all
           ? "Records use rolling 10-minute windows across all chats. After midnight counts messages from midnight to 5 AM. Reactions count taps on messages sent in the window."
-          : "Open a clip to see the highlighted message in context."}
+          : "Open an exchange to see the highlighted message in context."}
       </p>
       {(all && !expanded ? items.slice(0, 3) : items).map((h, i) => (
         <button key={h.id} onClick={() => replay(h.id, h.chat, h.focus)}>
@@ -50,7 +50,7 @@ export function Moments({
             </small>
             <div>{h.reason}</div>
           </div>
-          <span>▶</span>
+          <span>›</span>
         </button>
       ))}
       {all && items.length > 3 && (

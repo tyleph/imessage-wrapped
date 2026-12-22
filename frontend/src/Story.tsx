@@ -177,7 +177,7 @@ export function Story({
                     replay(s.clip!, s.name!, s.focus);
                   }}
                 >
-                  ▶ Replay moment
+                  View messages
                 </button>
               )}
             </>
