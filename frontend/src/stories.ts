@@ -71,7 +71,10 @@ export function stories(d: Data) {
     ).slice(0, 5)) {
       const friend = d.friends[Number(index)];
       if (friend) {
-        add("✦ AI · You + " + friend.name, arc.title, arc.story, { ai: true });
+        if (arc.story)
+          add("✦ AI · You + " + friend.name, arc.title, arc.story, {
+            ai: true,
+          });
         const labels = {
           insideJoke: "The running joke",
           funniest: "Funniest exchange",

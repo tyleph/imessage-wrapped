@@ -218,7 +218,13 @@ def test_provider_contract(monkeypatch):
     assert fw.complete("example", {})["text"] == "Hello"
 
 
-def test_truncated_output_charged_by_usage(setup, monkeypatch):
+@pytest.mark.parametrize(
+    "finish,detail",
+    [("length", "token limit"), ("content_filter", "filtered or declined")],
+)
+def test_incomplete_provider_output_charged_by_usage(
+    setup, monkeypatch, finish, detail
+):
     import httpx
 
     c, p, _, _ = setup
@@ -231,7 +237,7 @@ def test_truncated_output_charged_by_usage(setup, monkeypatch):
         return httpx.Response(
             200,
             json=dict(
-                choices=[dict(finish_reason="length", message=dict(content=None))],
+                choices=[dict(finish_reason=finish, message=dict(content=None))],
                 usage=dict(prompt_tokens=800, completion_tokens=fw.MAX_OUTPUT),
             ),
         )
@@ -240,7 +246,7 @@ def test_truncated_output_charged_by_usage(setup, monkeypatch):
     ticket = c.post(p + "/prepare", json={}).json()["approval"]
     response = c.post(p + "/generate", json=dict(approval=ticket, confirmed=True))
     assert response.status_code == 502
-    assert "token limit" in response.json()["detail"]
+    assert detail in response.json()["detail"]
     assert (
         c.get(p).json()["spent"] == (800 * fw.INPUT + fw.MAX_OUTPUT * fw.OUTPUT) / 1e8
     )
@@ -680,12 +686,9 @@ def test_two_sentence_friendship_and_simple_highlight_citations():
         for key, spec in schema["properties"].items()
     }
     book.update(
-        story="May brought municipal politics into the chat.",
-        storyFollowUp="The only candidate was a raccoon.",
-        dynamic="You started a campaign.",
-        dynamicFollowUp="Sam brought breakfast.",
-        roast="Two debates in three days.",
-        roastFollowUp="Nobody thought to invite a moderator.",
+        story="May brought municipal politics into the chat. The only candidate was a raccoon.",
+        dynamic="You started a campaign. Sam brought breakfast.",
+        roast="Two debates in three days. Nobody thought to invite a moderator.",
         unhingedEvidence="0",
         unhinged="You nominated a raccoon mayor. The campaign practically writes itself.",
         controversialEvidence="200",
@@ -694,7 +697,7 @@ def test_two_sentence_friendship_and_simple_highlight_citations():
     result = fw.ground_moments(fw.parse_book(json.dumps(book), schema), payload)
     assert set(result["sources"]) == {"unhinged", "controversial"}
     for key in ("story", "dynamic", "roast"):
-        assert result[key] == book[key] + " " + book[key + "FollowUp"]
+        assert result[key] == book[key]
         assert key + "FollowUp" not in result
     assert result["unhinged"] == book["unhinged"]
     assert result["controversial"] == book["controversial"]
@@ -762,15 +765,14 @@ def test_profiles_use_the_conversation_not_stat_suffixes():
     story = dict.fromkeys(fields, "")
     story.update(
         story="A raccoon ran for mayor.",
-        dynamic="You pitch a raccoon mayor.",
-        dynamicFollowUp="Sam is already counting the trash can vote.",
+        dynamic="You pitch a raccoon mayor. Sam is already counting the trash can vote.",
         yourPersonality="You see a raccoon and immediately start drafting campaign posters.",
         theirPersonality="Sam takes your absurd premise seriously enough to ask about voting rights.",
     )
     result = fw.ground_moments(story.copy(), payload)
     for key in ("yourPersonality", "theirPersonality"):
         assert result[key] == story[key]
-    assert result["dynamic"] == story["dynamic"] + " " + story["dynamicFollowUp"]
+    assert result["dynamic"] == story["dynamic"]
 
 
 def test_saved_profiles_preserve_good_sentences_and_resolve_roles():
@@ -840,26 +842,22 @@ def test_paired_profiles_keep_the_scene_if_the_role_is_unusable():
     book = dict.fromkeys(fields, "")
     book.update(
         story="The office fern had a rough week.",
-        yourPersonality="You’re the plant paramedic.",
-        yourExample="You prescribed a little distance from the radiator.",
-        theirPersonality="I was worried about the fern.",
-        theirExample="Sam called an emergency meeting over a houseplant.",
-        dynamic="You found a new spot for the fern.",
-        dynamicFollowUp="Sam turned the office fern into a boardroom emergency.",
+        yourPersonality="You’re the “plant paramedic.” You prescribed a little distance from the radiator.",
+        theirPersonality="I was worried about the fern. Sam called an emergency meeting over a houseplant.",
+        dynamic="You found a new spot for the fern. Sam turned the office fern into a boardroom emergency.",
+        roast="Setup: I was worried. Punchline: The fern has a better benefits package than either of you.",
     )
+    assert not any(key.endswith(("FollowUp", "Example")) for key in fields)
     result = fw.ground_moments(book.copy(), payload)
-    assert (
-        result["yourPersonality"] == book["yourPersonality"] + " " + book["yourExample"]
-    )
-    assert result["theirPersonality"] == book["theirExample"]
-    assert "yourExample" not in result and "theirExample" not in result
-    book["theirExample"] = "Median reply 10s."
-    result = fw.ground_moments(book, payload)
+    assert result["yourPersonality"] == book["yourPersonality"]
     assert (
         result["theirPersonality"]
-        == "Sam turned the office fern into a boardroom emergency."
+        == "Sam called an emergency meeting over a houseplant."
     )
-    assert not result["dynamic"]
+    assert (
+        result["roast"] == "The fern has a better benefits package than either of you."
+    )
+    assert result["dynamic"] == book["dynamic"]
 
 
 def test_profile_scenes_do_not_cross_gaps_or_speakers():
@@ -870,3 +868,73 @@ def test_profile_scenes_do_not_cross_gaps_or_speakers():
     assert not fw.profile_scenes([[a], [b]])
     b[2] = "you"
     assert not fw.profile_scenes([[a, b]])
+
+
+@pytest.mark.parametrize(
+    "failed_key", ["story", "roast", "yourPersonality", "theirPersonality", "dynamic"]
+)
+def test_incomplete_friend_is_not_cached_or_substituted(setup, monkeypatch, failed_key):
+    c, p, d, calls = setup
+    original = fw.complete
+
+    def partial(key, payload):
+        result = original(key, payload)
+        if len(calls) == 2:
+            book = json.loads(result["text"])
+            book[failed_key] = (
+                book["title"] if failed_key == "story" else "I was there."
+            )
+            result["text"] = json.dumps(book)
+        return result
+
+    monkeypatch.setattr(fw, "complete", partial)
+    sel = dict(friends=[0, 1], conversations=True)
+    _, failed = generate(c, p, sel)
+    assert failed.status_code == 502
+    assert "incomplete after text checks" in failed.json()["detail"]
+    reason = "repeated title" if failed_key == "story" else "speaker perspective"
+    assert reason in failed.json()["detail"]
+    assert len(calls) == 2
+    state = json.loads(next(api.PRIVATE.glob("ai-demo-*.json")).read_text())
+    assert len(state["analyses"]) == 1 and "result" not in state
+    assert state["lastFailure"] == failed.json()["detail"]
+    assert "I was there" not in str(state)
+    _, retry = generate(c, p, sel)
+    assert retry.is_success and len(calls) == 4
+    assert calls[1] == calls[2]
+    for report in retry.json()["yearbook"]["friendships"].values():
+        assert not fw.missing_sections(report, True)
+
+
+def test_duplicate_saved_title_never_displays_as_story():
+    saved = dict(
+        title="Sam & Riley", story="Sam & Riley", dynamic="You debated cereal."
+    )
+    report = fw.clean_friendship(saved, "Sam")
+    assert not report["story"] and report["dynamic"] == saved["dynamic"]
+    assert saved["story"] == saved["title"]
+
+
+@pytest.mark.parametrize(
+    "text,detail",
+    [("invalid", "invalid JSON"), ('{"extra":"hidden text"}', "required fields")],
+)
+def test_bad_structure_is_not_a_missing_section(setup, monkeypatch, text, detail):
+    c, p, _, _ = setup
+    monkeypatch.setattr(
+        fw, "complete", lambda *_: dict(inputs=10, outputs=10, text=text)
+    )
+    _, response = generate(c, p, dict(friends=[0], conversations=True))
+    assert response.status_code == 502 and detail in response.json()["detail"]
+    assert "hidden text" not in response.json()["detail"]
+
+
+def test_contact_in_story_uses_supplied_name():
+    story = dict(
+        title="The workshop",
+        story="You talked contact into pottery. Contact kept proposing bigger mugs.",
+    )
+    assert (
+        fw.clean_friendship(story, "Sam")["story"]
+        == "You talked Sam into pottery. Sam kept proposing bigger mugs."
+    )

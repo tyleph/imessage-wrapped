@@ -31,15 +31,12 @@ FRIEND_SYSTEM = (
     COMMON
     + """
 Write a mini yearbook about this friendship. Always call the viewer you or your and the other person by their supplied name. Never print the labels narrator, viewer, user or contact in prose. You means the viewer and contact means the person named in name. Names mentioned within texts may refer to anyone. Each excerpt is separate. Missing IDs within an excerpt indicate omitted messages. Never connect a setup to a reply across gaps or attribute a reaction to the author of the message.
-title: playful and specific, under 30 characters.
-Each narrative field gets ONE complete sentence. Its FollowUp field is the second sentence, a payoff that builds on the first. Aim for 15–22 words per sentence. Write like a friend who remembers the funniest detail. Skip generic compliments.
-story: open on a specific bit or topic from the texts. storyFollowUp: land a witty callback to that detail. Never assume plans happened. Without excerpts use monthly patterns only.
-With excerpts, ignore timestamps, counts, initiation, follow-ups, volume and reply speed entirely. Write about conversational chemistry.
-Write the profiles as a pair. profileScenes repeats promising exchanges from excerpts for easy reference. Choose one exchange that captures the chemistry. Read who wrote each line before assigning roles. Identify what one person cares about and how the other responds. Use a recurring topic only if separate scenes support it.
-yourPersonality: one witty sentence addressing you, giving the viewer a playful role specific to this topic. yourExample: a complete sentence paraphrasing what you actually said or did in the chat, including the specific subject.
-theirPersonality and theirExample: do the same for the named person, showing their side of that same exchange. Both examples must make sense alone. Make the contrast funny through concrete details. Never use reaction metadata, punctuation, timestamps, generic archetypes or texting habits as personality evidence. Do not diagnose people or claim a single exchange always happens.
-dynamic: describe another specific move by the viewer in one standalone sentence starting with You. dynamicFollowUp: describe the named person's response, starting with their name. Keep both grounded in the same scene.
-roast: set up an affectionate joke about the duo. roastFollowUp: deliver the punchline. Avoid absolutes, diagnoses and repeating the story.
+title: name a memorable topic or running bit in under 40 characters. Avoid a pair of names.
+story: write two connected sentences (35–55 words) about what made this friendship distinctive. Start with a specific topic and land a witty callback. Never assume plans happened. Without excerpts use monthly patterns only.
+With excerpts, ignore timestamps, volume, reaction metadata and reply speed. Choose a scene that shows both personalities. profileScenes, when present, repeats promising exchanges from the excerpts. Check who wrote each line. Only call a topic recurring if separate scenes support it.
+yourPersonality and theirPersonality: each gets a distinct playful role plus a concrete example from the same conversation in one or two complete sentences. Address the viewer as you. Refer to the other person by name. Paraphrase what each actually did in the chat. No generic archetypes or diagnoses.
+dynamic: show how one person's move sets up the other's response. Use a concrete detail.
+roast: one or two complete sentences setting up and landing an affectionate joke about the duo. Don't recycle the story.
 With excerpts, look for one strong moment in EACH category before looking for seconds. Leave unsupported picks empty. insideJoke needs a distinctive running bit on separate dates. funniest needs a setup and punchline together. unhinged can be an absurd tangent, dramatic overreaction or wild comparison. controversial can be a playful hot take or real disagreement, even about something trivial. Ordinary plans do not count.
 For each pick, copy a distinctive run of 3–8 consecutive words from one message into its Evidence field, without quotation marks. For inside jokes copy only the recurring phrase. Evidence is verbatim data, exempt from the narration rules. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
 )
@@ -52,6 +49,7 @@ FRIEND_FIELDS = dict(
     dynamic=420,
     roast=420,
 )
+PROFILE_FIELDS = ("yourPersonality", "theirPersonality", "dynamic")
 CATEGORIES = ("insideJoke", "funniest", "unhinged", "controversial")
 MOMENTS = {key + suffix: 340 for key in CATEGORIES for suffix in ("", "2")}
 budget_lock = threading.Lock()
@@ -153,7 +151,7 @@ def reader_voice(text, name=None):
     if name:
         # Keep ordinary uses such as “eye contact” and “contact the hotel”.
         text = re.sub(
-            r"\b(?:the contact|contact(?=['’]s\b|\s+(?:[a-z]+ing|said|says|had|has|was|is|replied|asked|[a-z]+ed)\b))\b",
+            r"\b(?:the contact|contact(?=['’]s\b|\s+(?:into|about|kept|[a-z]+ing|said|says|had|has|was|is|replied|asked|[a-z]+ed)\b))\b",
             lambda _: name,
             text,
             flags=re.I,
@@ -161,18 +159,54 @@ def reader_voice(text, name=None):
     return text
 
 
-def profile_sentences(value):
-    # One bad sentence should not cost the speaker their whole profile.
-    return " ".join(
-        [
-            sentence
-            for sentence in re.split(r"(?<=[.!?])\s+", value.strip())
-            if sentence
-            and not narrator_drift(sentence)
-            and not has_quote(sentence)
-            and not metric_prose(sentence)
-        ][:2]
-    )
+def friendship_prose(key, value):
+    """Keep independent sentences and playful labels, without inventing dialogue."""
+    value = complete_prose(value.strip(), FRIEND_FIELDS[key])
+    kept = []
+    for part in re.split(r"(?<=[.!?])\s+", value):
+        part = re.sub(r"^(?:setup|punchline|roast|story):\s*", "", part, flags=re.I)
+        if not part or narrator_drift(part):
+            continue
+        if key in PROFILE_FIELDS and metric_prose(part):
+            continue
+        if has_quote(part) and re.search(
+            r"""\b(?:said|says|asked|replied|texted|wrote|shouted)\b|:\s*["“‘']""",
+            part,
+            re.I,
+        ):
+            continue
+        kept.append(part)
+    return " ".join(kept)
+
+
+def missing_sections(book, conversations):
+    required = [k for k in FRIEND_FIELDS if conversations or k not in PROFILE_FIELDS]
+    missing = [k for k in required if not book.get(k, "").strip()]
+    if "story" not in missing and normalized(book["story"]) == normalized(
+        book.get("title", "")
+    ):
+        missing.append("story")
+    return missing
+
+
+def section_problem(key, raw):
+    """Diagnostic labels only. Never log generated prose or message text."""
+    field = {
+        "yourPersonality": "your profile",
+        "theirPersonality": "friend profile",
+    }.get(key, key)
+    value = raw[key]
+    if key == "story" and normalized(value) == normalized(raw["title"]):
+        reason = "repeated title"
+    elif not complete_prose(value, FRIEND_FIELDS[key]):
+        reason = "unfinished text"
+    elif key in PROFILE_FIELDS and metric_prose(value):
+        reason = "texting statistics"
+    elif narrator_drift(value):
+        reason = "speaker perspective"
+    else:
+        reason = "no usable prose"
+    return f"{field} ({reason})"
 
 
 def clean_friendship(story, name):
@@ -182,20 +216,12 @@ def clean_friendship(story, name):
     for key, value in story.items():
         if key in ("sources", "quote", "quote2"):
             continue
-        if key in MOMENTS or key in (
-            "dynamic",
-            "roast",
-            "yourPersonality",
-            "theirPersonality",
-        ):
-            limit = MOMENTS[key] if key in MOMENTS else FRIEND_FIELDS[key]
-            if key.endswith("Personality"):
-                value = value.split(" — ")[0] if "messages sent" in value else value
-            value = complete_prose(value, limit)
-            if key.endswith("Personality"):
-                value = profile_sentences(value)
-            if key == "dynamic" and metric_prose(value):
-                value = ""
+        if key in MOMENTS:
+            value = complete_prose(value, MOMENTS[key])
+        elif key in FRIEND_FIELDS and key != "title":
+            if key.endswith("Personality") and "messages sent" in value:
+                value = value.split(" — ")[0]
+            value = friendship_prose(key, value)
         if isinstance(value, str):
             value = reader_voice(value, name)
             # Preserve literal names like "Best Friend" across repeated reads.
@@ -222,6 +248,10 @@ def clean_friendship(story, name):
             # modifying the saved report so Show original still targets its line.
             sources[key] = dict(source, focus=source["line"] % 200)
         clean[key] = value
+    if clean.get("story") and normalized(clean["story"]) == normalized(
+        clean.get("title", "")
+    ):
+        clean["story"] = ""
     if "sources" in story:
         clean["sources"] = sources
     return clean
@@ -416,6 +446,12 @@ def complete(key, payload):
             result = dict(inputs=counts[0], outputs=counts[1])
             try:
                 choice = data["choices"][0]
+                if choice.get("finish_reason") == "content_filter" or (
+                    choice.get("message") or {}
+                ).get("refusal"):
+                    return dict(
+                        result, failure="Fireworks filtered or declined this request."
+                    )
                 if choice.get("finish_reason") == "length":
                     return dict(
                         result,
@@ -586,18 +622,9 @@ def friendship_request(stats, windows, texts, limit):
             scenes.pop()
         if scenes:
             content["profileScenes"] = scenes
-    fields = {}
-    for key, length in FRIEND_FIELDS.items():
-        if not excerpts and key in ("dynamic", "yourPersonality", "theirPersonality"):
-            continue
-        if key.endswith("Personality"):
-            fields[key] = fields[key.replace("Personality", "Example")] = (
-                length - 2
-            ) // 2
-        elif key in ("story", "dynamic", "roast"):
-            fields[key] = fields[key + "FollowUp"] = length // 2 - 2
-        else:
-            fields[key] = length
+    fields = {
+        k: n for k, n in FRIEND_FIELDS.items() if excerpts or k not in PROFILE_FIELDS
+    }
     if excerpts:
         for k, n in MOMENTS.items():
             fields[k + "Evidence"] = 110
@@ -666,43 +693,10 @@ def metric_prose(value):
 def ground_moments(book, payload):
     content = json.loads(payload["messages"][1]["content"])
     name = content.get("name", "Them")
-    moves = ("", "")
-    for key in ("story", "dynamic", "roast"):
-        if key + "FollowUp" not in book:
-            continue
-        limit = FRIEND_FIELDS[key] // 2 - 2
-        first = narration(book[key], limit)
-        second = narration(book.pop(key + "FollowUp"), limit)
-        if key == "dynamic":
-            moves = first, second
-        book[key] = sentence_pair(first, second) if first and second else first
     excerpts = content.get("excerpts", [])
     if not excerpts:
-        for key in ("dynamic", "yourPersonality", "theirPersonality"):
-            book[key] = ""
-        if not book.get("story") and "exchanged" in content:
-            book["story"] = (
-                f"You exchanged {content['exchanged']:,} messages with {name}."
-            )
+        book.update(dict.fromkeys(PROFILE_FIELDS, ""))
         return clean_friendship(book, name)
-
-    for prefix, move in zip(("your", "their"), moves):
-        key = prefix + "Personality"
-        limit = (FRIEND_FIELDS[key] - 2) // 2
-        role = profile_sentences(complete_prose(book.get(key, ""), limit))
-        example = profile_sentences(
-            complete_prose(book.pop(prefix + "Example", ""), limit)
-        )
-        if role and example and not same_story(role, example):
-            book[key] = sentence_pair(role, example)
-        else:
-            book[key] = example or role
-        if not book[key] and move and not metric_prose(move):
-            book[key] = move
-            book["dynamic"] = ""
-    if not book.get("story"):
-        book["story"] = book.get("dynamic") or book.get("title", "")
-        book["dynamic"] = ""
 
     lines = {
         n: (stamp, author, normalized(text))
@@ -782,7 +776,7 @@ def plan_friends(jobs, texts, cache):
         )
         source = fingerprint(payload)
         hit = cache.get(source)
-        if hit:
+        if hit and not missing_sections(hit["book"], bool(counts["excerpts"])):
             planned[slot] = (source, None, dict(hit["counts"], cached=True), 0)
         else:
             pending.append((size, slot, source, payload, counts))
@@ -918,8 +912,8 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
         cache = state.setdefault("analyses", {})
         plan = plan_friends(jobs, texts, cache)
         known = {
-            slot: cache[source]["book"] if source in cache else None
-            for slot, (source, _, _, _) in plan.items()
+            slot: cache[source]["book"] if payload is None else None
+            for slot, (source, payload, _, _) in plan.items()
         }
         final = overall_request(content, known)
         cached = all(known.values()) and fingerprint(final) in state.get(
@@ -1045,9 +1039,15 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                             result["text"],
                             payload["response_format"]["json_schema"]["schema"],
                         )
+                    except json.JSONDecodeError:
+                        raise HTTPException(
+                            502,
+                            "Fireworks returned invalid JSON. Completed analyses retained.",
+                        ) from None
                     except (ValueError, TypeError):
                         raise HTTPException(
-                            502, "Invalid AI result. Completed analyses retained."
+                            502,
+                            "AI response did not match the required fields or lengths. Completed analyses retained.",
                         ) from None
                 except HTTPException as exc:
                     if exc.status_code in (402, 403):
@@ -1064,7 +1064,15 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             analyses = {}
             for slot, (source, payload, counts, hold) in plan.items():
                 if payload:
-                    book = ground_moments(call(payload, hold), payload)
+                    raw = call(payload, hold)
+                    book = ground_moments(raw.copy(), payload)
+                    missing = missing_sections(book, bool(counts["excerpts"]))
+                    if missing:
+                        problems = ", ".join(section_problem(k, raw) for k in missing)
+                        detail = f"Friendship report incomplete after text checks: {problems}. Completed reports saved. Regenerate to retry."
+                        state["lastFailure"] = detail
+                        save(path, state)
+                        raise HTTPException(502, detail)
                     state["analyses"][source] = dict(book=book, counts=counts)
                     save(path, state)
                 analyses[slot] = state["analyses"][source]["book"]

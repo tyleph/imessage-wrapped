@@ -38,7 +38,18 @@ export function Friendship({
     <section className="yearbook duo">
       <small>✦　AI FRIENDSHIP STORY</small>
       <h2>{story.title}</h2>
-      <p>{story.story}</p>
+      {story.story && <p>{story.story}</p>}
+      {(!story.story ||
+        !story.roast ||
+        (story.sources &&
+          (!story.yourPersonality ||
+            !story.theirPersonality ||
+            !story.dynamic))) && (
+        <p>
+          This saved report is incomplete. Regenerate the AI Yearbook on Home to
+          replace it.
+        </p>
+      )}
 
       {months && (
         <div className="timeline">
@@ -83,12 +94,6 @@ export function Friendship({
             </div>
           )}
         </div>
-      )}
-      {story.sources && (!story.yourPersonality || !story.theirPersonality) && (
-        <p>
-          For both personality profiles, regenerate the AI Yearbook on Home with
-          conversations included.
-        </p>
       )}
       {story.roast && (
         <blockquote className="duo-roast">
