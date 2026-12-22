@@ -67,7 +67,7 @@ def test_individual_then_overall_and_incremental_cache(setup):
     assert r.is_success
     assert len(calls) == 3
     assert set(prepared) == {"approval", "cached", "sponsor"}
-    assert c.post(p + "/preview", json=sel).status_code in (404, 405)
+    assert not any(route.path.endswith("/ai/preview") for route in c.app.routes)
     for i, slot in enumerate(["1", "4"]):
         content = json.loads(calls[i]["messages"][1]["content"])
         assert (
