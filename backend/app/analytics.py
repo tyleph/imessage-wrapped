@@ -160,10 +160,11 @@ def behavior(rows, rx, group):
 
         if laughs:
             seen["Jester"] += 1
-            candidate(
-                "Comedy club", 65 + 10 * log2(laughs), f"{laughs} laugh reactions"
-            )
-        if len(r) >= 2:
+            if group:
+                candidate(
+                    "Comedy club", 65 + 10 * log2(laughs), f"{laughs} laugh reactions"
+                )
+        if group and len(r) >= 2:
             candidate("Crowd favorite", 45 + 6 * log2(len(r)), f"{len(r)} reactions")
         if before >= 21600 and others:
             seen["Starter"] += 1
@@ -307,7 +308,7 @@ def peak_periods(rows, rx):
 
 
 def friendship_windows(rows, reactions):
-    """Choose up to twelve disjoint DM excerpts. Persist references only."""
+    """Choose up to 2,000 texts in disjoint DM excerpts. Persist references only."""
     sessions = []
     for m in rows:
         if not m.guid or not m.text.strip():
@@ -347,8 +348,12 @@ def friendship_windows(rows, reactions):
     recurring = {p for p, n in counts.most_common(5) if n >= 2}
     result = []
     months = set()
-    remaining = 1000
-    for mode in ("reactions", "late", "callback", "callback", *["turns"] * 8):
+    remaining = 2000
+    modes = ["reactions", "late", "callback", "callback"] + ["turns"] * 8
+    for ix in range(len(candidates)):
+        mode = modes[ix] if ix < len(modes) else "tail"
+        if ix == len(modes):
+            candidates.sort(key=lambda c: (c[2] > 0, c[2] + c[4], len(c[0])))
         if not candidates or not remaining:
             break
 
@@ -367,8 +372,11 @@ def friendship_windows(rows, reactions):
                 len(chunk),
             )
 
-        chosen = max(candidates, key=score)
-        candidates.remove(chosen)
+        if mode == "tail":
+            chosen = candidates.pop()
+        else:
+            chosen = max(candidates, key=score)
+            candidates.remove(chosen)
         chunk, focus, _, _, _ = chosen
         months.add(chunk[focus].dt.month)
         if len(chunk) > remaining:
