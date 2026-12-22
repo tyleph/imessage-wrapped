@@ -686,6 +686,24 @@ canvas {
 .duo {
   padding: 18px;
 }
+.report-refresh {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #ffffff24;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.report-refresh span {
+  flex: 1 1 200px;
+  color: #d3cce7;
+  line-height: 1.4;
+}
+.report-refresh button.soft {
+  background: #ffffff17;
+}
 .duo h2 {
   font-size: 26px;
 }

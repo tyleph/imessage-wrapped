@@ -5,6 +5,7 @@ import {
   api,
   pages,
   type Info,
+  type Yearbook,
   type Page,
   type Actions,
   type Card,
@@ -92,18 +93,19 @@ function App() {
           setClip({ key, name, focus }),
       }
     : null;
+  function updateYearbook(yearbook: Yearbook | null) {
+    setInfo((prev) =>
+      prev?.data && prev.data.id === d?.id
+        ? { ...prev, data: { ...prev.data, yearbook } }
+        : prev,
+    );
+  }
   const insights = info && d && (
     <Insights
       settings={page === "Settings"}
       openSettings={() => go("Settings")}
       openFriend={(slot) => go("People", slot)}
-      changed={(yearbook) =>
-        setInfo((prev) =>
-          prev?.data?.id === d.id
-            ? { ...prev, data: { ...prev.data, yearbook } }
-            : prev,
-        )
-      }
+      changed={updateYearbook}
       key={d.id}
       d={d}
       demo={info.demo}
@@ -190,7 +192,12 @@ function App() {
           <Activity key={actions.d.id} {...actions} />
         )}
         {actions && (page === "People" || page === "Groups") && (
-          <Explore {...actions} page={page} index={index} />
+          <Explore
+            changed={updateYearbook}
+            {...actions}
+            page={page}
+            index={index}
+          />
         )}
         {d && actions && (
           <>

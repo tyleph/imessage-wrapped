@@ -137,6 +137,7 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await page.route("**/ai", async route => {
     const res = await route.fetch();
     const json = await res.json();
+    json.configured = true;
     json.result = {yearbook:saved, inputs:100, outputs:30, cost:0.001};
     await route.fulfill({response:res,json});
   });
@@ -201,10 +202,23 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await expect(page.locator("dialog button")).toHaveCount(1);
   await page.getByText("Close ×").click();
   await expect(page.locator(".timeline>div")).toHaveCount(12);
+  const selection = {friends:[0],refreshFriend:0,conversations:true};
+  await page.route("**/ai/prepare", async route => {
+    expect(route.request().postDataJSON()).toEqual(selection);
+    await route.fulfill({json:{approval:"fixture",sponsor:null,cached:false}});
+  });
+  await page.route("**/ai/generate", async route => {
+    expect(route.request().postDataJSON()).toEqual({...selection,approval:"fixture",confirmed:true});
+    saved.friendships[0].title = "Revised arc";
+    await route.fulfill({json:{yearbook:saved}});
+  });
+  await page.getByRole("button",{name:"Regenerate this report"}).click();
+  await expect(page.locator(".duo h2")).toHaveText("Revised arc");
+  expect(posts).toHaveLength(2);
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.getByRole("button", { name: /Play Wrapped/ }).click();
   for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
-  await expect(page.locator(".story")).toContainText("The arc");
+  await expect(page.locator(".story")).toContainText("Revised arc");
   await expect(page.locator(".story").getByText("Share")).toHaveCount(0);
 });
 

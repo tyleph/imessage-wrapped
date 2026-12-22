@@ -169,7 +169,11 @@ type Preparation = {
 
 export type InviteBalance = { spent: number; limit: number; reserve: number };
 
-export type YearbookSelection = { friends: number[]; conversations: boolean };
+export type YearbookSelection = {
+  friends: number[];
+  conversations: boolean;
+  refreshFriend?: number;
+};
 export async function generateYearbook(
   path: string,
   status: YearbookStatus,

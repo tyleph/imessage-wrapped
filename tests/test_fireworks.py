@@ -84,7 +84,7 @@ def test_individual_then_overall_and_incremental_cache(setup):
             and "friends" not in content
         )
         assert any(line[2] == "contact" for w in content["excerpts"] for line in w)
-        assert set(content) - {"profileScenes"} == {
+        assert set(content) - {"profileScenes", "topicDays"} == {
             "name",
             "year",
             "format",
@@ -964,3 +964,109 @@ def test_contact_in_story_uses_supplied_name():
         fw.clean_friendship(story, "Sam")["story"]
         == "You talked Sam into pottery. Sam kept proposing bigger mugs."
     )
+
+
+def test_scene_ranking_counts_dates_not_message_volume():
+    def pair(day, subject):
+        return [
+            [
+                0,
+                day + " 14:00",
+                "you",
+                f"Should the {subject} captain recruit another goalie?",
+                [],
+            ],
+            [
+                1,
+                day + " 14:05",
+                "contact",
+                f"The {subject} captain needs cleaner jerseys.",
+                [],
+            ],
+        ]
+
+    excerpts = [pair("01-01", "robot")] * 20 + [
+        pair("01-04", "soccer"),
+        pair("03-18", "soccer"),
+        pair("07-11", "sailing"),
+    ]
+    days = fw.topic_days(excerpts)
+    assert "robot" not in days and days["soccer"] == 2
+    scenes = fw.profile_scenes(excerpts, days)
+    fresh = fw.profile_scenes(excerpts, days, featured={"01-01"})
+    assert len(fresh) == 3 and all(scene[0][1][:5] != "01-01" for scene in fresh)
+    assert len(scenes) == 4
+    assert len({scene[0][1][:2] for scene in scenes[:3]}) == 3
+    assert len({scene[0][1][:5] for scene in scenes}) == 4
+    assert not fw.profile_scenes([[excerpts[0][0], excerpts[-1][1]]])
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_refresh_single_friend_replaces_only_selected_report(
+    setup, monkeypatch, include
+):
+    c, p, d, calls = setup
+    _, initial = generate(c, p, dict(friends=[0, 1], conversations=include))
+    original = initial.json()["yearbook"]
+    fake = fw.complete
+
+    def revised(key, payload):
+        result = fake(key, payload)
+        result["text"] = json.dumps(
+            dict(json.loads(result["text"]), title="The return of the raccoon")
+        )
+        return result
+
+    monkeypatch.setattr(fw, "complete", revised)
+    selection = dict(refreshFriend=0, friends=[0], conversations=include)
+    prepared, response = generate(c, p, selection)
+    assert response.is_success and not prepared["cached"]
+    assert len(calls) == 4
+    content = json.loads(calls[-1]["messages"][1]["content"])
+    assert content["name"] == d["friends"][0]["name"]
+    assert ("excerpts" in content) == include and "friends" not in content
+    updated = response.json()["yearbook"]
+    assert updated["friendships"]["0"]["title"] == "The return of the raccoon"
+    assert updated["friendships"]["1"] == original["friendships"]["1"]
+    assert {**updated, "friendships": {}} == {**original, "friendships": {}}
+    assert c.get(p).json()["result"]["yearbook"] == updated
+    assert (
+        c.get(p.removesuffix("/ai").rsplit("/", 1)[0]).json()["data"]["yearbook"]
+        == updated
+    )
+    assert response.json()["cost"] == 0.000065
+    _, again = generate(c, p, selection)
+    assert again.is_success and len(calls) == 5
+
+
+def test_refresh_friend_requires_existing_slot_matching_mode_and_approval(
+    setup, monkeypatch
+):
+    c, p, d, calls = setup
+    one = dict(refreshFriend=0, friends=[0], conversations=True)
+    assert c.post(p + "/prepare", json=one).status_code == 409
+    _, initial = generate(c, p, dict(friends=[0, 1], conversations=True))
+    for invalid in (
+        dict(one, friends=[1]),
+        dict(one, friends=[0, 1]),
+        dict(one, conversations=False),
+        dict(one, refreshFriend=2, friends=[2]),
+    ):
+        assert c.post(p + "/prepare", json=invalid).status_code == 409
+    token = c.post(p + "/prepare", json=one).json()["approval"]
+    assert (
+        c.post(
+            p + "/generate",
+            json=dict(one, refreshFriend=None, approval=token, confirmed=True),
+        ).status_code
+        == 409
+    )
+    assert len(calls) == 3
+
+    def failed(*args):
+        raise fw.HTTPException(502, "Fictional outage")
+
+    monkeypatch.setattr(fw, "complete", failed)
+    _, result = generate(c, p, one)
+    assert result.status_code == 502
+    assert c.get(p).json()["result"] == initial.json()

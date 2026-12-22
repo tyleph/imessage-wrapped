@@ -31,12 +31,13 @@ FRIEND_SYSTEM = (
     COMMON
     + """
 Write a mini yearbook about this friendship. Always call the viewer you or your and the other person by their supplied name. Never print the labels narrator, viewer, user or contact in prose. You means the viewer and contact means the person named in name. Names mentioned within texts may refer to anyone. Each excerpt is separate. Missing IDs within an excerpt indicate omitted messages. Never connect a setup to a reply across gaps or attribute a reaction to the author of the message.
-title: name a memorable topic or running bit in under 40 characters. Avoid a pair of names.
-story: write two connected sentences (35–55 words) about what made this friendship distinctive. Start with a specific topic and land a witty callback. Never assume plans happened. Without excerpts use monthly patterns only.
-With excerpts, ignore timestamps, volume, reaction metadata and reply speed. Choose a scene that shows both personalities. profileScenes, when present, repeats promising exchanges from the excerpts. Check who wrote each line. Only call a topic recurring if separate scenes support it.
-yourPersonality and theirPersonality: each gets a distinct playful role plus a concrete example from the same conversation in one or two complete sentences. Address the viewer as you. Refer to the other person by name. Paraphrase what each actually did in the chat. No generic archetypes or diagnoses.
-dynamic: show how one person's move sets up the other's response. Use a concrete detail.
-roast: one or two complete sentences setting up and landing an affectionate joke about the duo. Don't recycle the story.
+Write about the whole sample. Dates matter more than message volume. profileScenes repeats selected rows for easy reference and is not additional evidence. topicDays counts distinct dates for words, not events. Check their meaning in context. Never infer a running theme from a single date or count repeated rows twice.
+title: capture the shared dynamic or a recurring theme in under 40 characters, never just names.
+story: connect two concrete details from different dates and preferably different months in two witty sentences (35–55 words). Show range. With only one date, describe just that day. Without excerpts use monthly patterns only.
+yourPersonality and theirPersonality: give each speaker a distinct playful role and specific example in one or two sentences. Look for patterns across dates. Use different exchanges for their examples when possible. Ignore volume, reply speed and reactions. Address the viewer as you and use the other person's name.
+dynamic: use a separate exchange to show how one person's move sets up the other's response.
+roast: one or two affectionate sentences. You can riff on the dynamic's exchange even if it happened once. No running joke required. Avoid recycling the story.
+Reserve especially funny one-offs for highlights. Never build the entire report around one anecdote. When material is sparse, narrow the claims instead of inventing more events.
 With excerpts, look for one strong moment in EACH category before looking for seconds. Leave unsupported picks empty. insideJoke needs a distinctive running bit on separate dates. funniest needs a setup and punchline together. unhinged can be an absurd tangent, dramatic overreaction or wild comparison. controversial can be a playful hot take or real disagreement, even about something trivial. Ordinary plans do not count.
 For each pick, copy a distinctive run of 3–8 consecutive words from one message into its Evidence field, without quotation marks. For inside jokes copy only the recurring phrase. Evidence is verbatim data, exempt from the narration rules. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
 )
@@ -357,6 +358,7 @@ def parse_book(text, schema):
 
 
 class Selection(BaseModel):
+    refreshFriend: int | None = Field(default=None, ge=0)
     conversations: bool = False
     friends: list[int] = Field(default_factory=list, max_length=5)
     model_config = {"extra": "forbid"}
@@ -509,33 +511,65 @@ def reservation(size):
     return (size + OVERHEAD) * INPUT + MAX_OUTPUT * OUTPUT
 
 
-def profile_scenes(excerpts):
-    """Resurface a few contiguous exchanges with substance on both sides."""
-    ranked = []
+def topic_days(excerpts):
+    """Count each word at most once per date, regardless of thread length."""
+    days = {}
     for group in excerpts:
-        candidates = []
+        for _, stamp, _, text, _ in group:
+            for word in distinctive_words(text):
+                days.setdefault(word, set()).add(stamp[:5])
+    return {word: len(dates) for word, dates in days.items() if len(dates) > 1}
+
+
+def profile_scenes(excerpts, topics=None, featured=()):
+    """Pick contiguous two-speaker exchanges across dates, then months."""
+    if topics is None:
+        topics = topic_days(excerpts)
+    best = {}
+    for group in excerpts:
         words = [distinctive_words(row[3]) for row in group]
         for i in range(1, len(group)):
             left, right = group[i - 1], group[i]
-            if left[0] + 1 != right[0] or left[2] == right[2]:
+            day = left[1][:5]
+            if left[0] + 1 != right[0] or left[2] == right[2] or right[1][:5] != day:
                 continue
-            # Favor a specific response over a long monologue followed by "ok".
             depth = min(len(words[i - 1]), len(words[i]), 8)
             if depth < 2:
                 continue
-            score = depth + min(3, len(words[i - 1] & words[i]))
+            shared = words[i - 1] & words[i]
+            repeated = sum(word in topics for word in words[i - 1] | words[i])
+            score = depth + min(3, len(shared)) + min(4, repeated)
+            if day in best and best[day][0] >= score:
+                continue
             start, end = i - 1, i + 1
-            if start and group[start - 1][0] + 1 == left[0]:
+            if (
+                start
+                and group[start - 1][0] + 1 == left[0]
+                and group[start - 1][1][:5] == day
+            ):
                 start -= 1
-            if end < len(group) and right[0] + 1 == group[end][0]:
+            if (
+                end < len(group)
+                and right[0] + 1 == group[end][0]
+                and group[end][1][:5] == day
+            ):
                 end += 1
-            candidates.append((score, group[start:end]))
-        if candidates:
-            ranked.append(max(candidates, key=lambda item: item[0]))
-    return [rows for _, rows in sorted(ranked, key=lambda item: -item[0])[:4]]
+            best[day] = score, group[start:end]
+    # Keep every original excerpt for citations. Only change what gets
+    # repeated in the profile shortlist when rewriting a saved report.
+    if len(best.keys() - set(featured)) >= 2:
+        for day in featured:
+            best.pop(day, None)
+    months = set()
+    scenes = []
+    while best and len(scenes) < 6:
+        day = max(best, key=lambda d: (d[:2] not in months, best[d][0]))
+        months.add(day[:2])
+        scenes.append(best.pop(day)[1])
+    return scenes
 
 
-def friendship_request(stats, windows, texts, limit):
+def friendship_request(stats, windows, texts, limit, featured=()):
     # Expand each excerpt around its focal message. Each session is separate.
     groups = []
     for window_index, window in enumerate(windows):
@@ -602,10 +636,22 @@ def friendship_request(stats, windows, texts, limit):
             )
         content["excerpts"] = excerpts
         # Reuse only lines already selected. Never displace messages or exceed the budget.
-        scenes = profile_scenes(excerpts)
+        topics = topic_days(excerpts)
         available = min(6000, limit - len(serialize(content).encode()))
-        while scenes and len(serialize({"profileScenes": scenes}).encode()) > available:
-            scenes.pop()
+        ranked = sorted(topics, key=lambda word: (-topics[word], word))[:16]
+        if ranked:
+            summary = {word: topics[word] for word in ranked}
+            cost = len(serialize({"topicDays": summary}).encode())
+            if cost <= available:
+                content["topicDays"] = summary
+                available -= cost
+        scenes = []
+        for scene in profile_scenes(excerpts, topics, featured):
+            if (
+                len(serialize({"profileScenes": scenes + [scene]}).encode())
+                <= available
+            ):
+                scenes.append(scene)
         if scenes:
             content["profileScenes"] = scenes
     fields = {
@@ -849,6 +895,19 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
     def prepare(year, sid, selection):
         snap, path, state = context(year, sid)
         data = snap["data"]
+        target = selection.refreshFriend
+        if target is not None:
+            saved = (state.get("result") or {}).get("yearbook", {})
+            prior = saved.get("friendships", {}).get(str(target))
+            if (
+                state.get("sid") != sid
+                or not prior
+                or selection.friends != [target]
+                or selection.conversations != ("sources" in prior)
+            ):
+                raise HTTPException(
+                    409, "Report or sharing settings changed. Reload the yearbook."
+                )
         if selection.conversations and selection.friends and snap.get("version") != 6:
             raise HTTPException(
                 409, "Refresh Wrapped to enable the new conversation sampler."
@@ -896,6 +955,25 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
         ]
         texts = message_texts(year, demo, ids) if ids else {}
         cache = state.setdefault("analyses", {})
+        # Explicit rewrites bypass exactly one cache entry, without reserving
+        # or constructing an annual portrait request.
+        if target is not None:
+            slot = str(target)
+            key = credential(store())
+            args = (*jobs[slot], texts, MAX_CONTENT_BYTES)
+            payload, counts, size = friendship_request(*args)
+            # Key the replacement to the original selection so a later full
+            # generation can reuse it. Approval binds the actual outgoing payload.
+            source = fingerprint(payload)
+            featured = {ref.get("date") for ref in prior.get("sources", {}).values()}
+            if featured:
+                payload, counts, size = friendship_request(*args, featured=featured)
+            reserve = reservation(size)
+            plan = {slot: (source, payload, dict(counts, cached=False), reserve)}
+            digest = fingerprint(
+                ["refreshFriend", target, saved, plan, invite_parts(key)]
+            )
+            return path, state, None, plan, key, False, reserve, digest
         plan = plan_friends(jobs, texts, cache)
         known = {
             slot: cache[source]["book"] if payload is None else None
@@ -1059,22 +1137,29 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                     analyses[slot] = book
                 else:
                     analyses[slot] = state["analyses"][source]["book"]
-            final = overall_request(totals, analyses)
-            identity = fingerprint(final)
-            portraits = state.setdefault("portraits", {})
-            if identity not in portraits:
-                portraits[identity] = finish_portrait(call(final, RESERVE), totals)
+            if approval.refreshFriend is not None:
+                previous = state["result"]["yearbook"]
+                yearbook = dict(
+                    previous, friendships={**previous["friendships"], **analyses}
+                )
+            else:
+                final = overall_request(totals, analyses)
+                identity = fingerprint(final)
+                portraits = state.setdefault("portraits", {})
+                if identity not in portraits:
+                    portraits[identity] = finish_portrait(call(final, RESERVE), totals)
+                yearbook = dict(**portraits[identity], friendships=analyses)
             answer = dict(
                 **usage,
                 cost=(state["spent"] - start) / 1e8,
-                yearbook=dict(**portraits[identity], friendships=analyses),
+                yearbook=yearbook,
             )
             state.pop("lastFailure", None)
             state.pop("digest", None)
             state.update(result=answer, sid=sid)
             with snapshot_lock:
-                save(path, state)
                 snap, _, _ = context(year, sid)
+                save(path, state)
             return display_result(
                 state, sid, snap["data"]["friends"], snap.get("samples")
             )

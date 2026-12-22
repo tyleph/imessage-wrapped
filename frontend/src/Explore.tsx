@@ -1,4 +1,4 @@
-import { type Actions, num } from "./api";
+import { type Actions, type Yearbook, num } from "./api";
 import { Friendship } from "./Yearbook";
 import { Stats } from "./Stats";
 import { Traits, Moments } from "./Signals";
@@ -9,7 +9,12 @@ export function Explore({
   go,
   replay,
   share,
-}: Actions & { page: "People" | "Groups"; index: number }) {
+  changed,
+}: Actions & {
+  changed: (book: Yearbook) => void;
+  page: "People" | "Groups";
+  index: number;
+}) {
   const people = page === "People",
     list = people ? d.friends : d.groups;
   if (!list.length) return <section>No chats for this year.</section>;
@@ -55,6 +60,7 @@ export function Explore({
           <p>{num(item.count)} messages exchanged</p>
           {people && d.yearbook?.friendships[index] && (
             <Friendship
+              changed={changed}
               year={d.year}
               sid={d.id}
               key={d.id + ":" + index}

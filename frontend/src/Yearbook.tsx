@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
+  generateYearbook,
+  type YearbookStatus,
   type Actions,
   type Yearbook,
   type Friend,
@@ -25,7 +27,9 @@ export function Friendship({
   replay,
   year,
   sid,
+  changed,
 }: {
+  changed: (book: Yearbook) => void;
   year: number;
   sid: string;
   story: FriendStory;
@@ -34,9 +38,51 @@ export function Friendship({
   friend: Friend;
 }) {
   const months = friend.monthly;
+  const path = "years/" + year + "/" + sid + "/ai";
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const report = useRef<HTMLElement>(null);
+  const [status, setStatus] = useState<YearbookStatus>();
+  useEffect(() => {
+    let active = true;
+    api<YearbookStatus>(path)
+      .then((value) => {
+        if (active) setStatus(value);
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path]);
+  async function refresh() {
+    if (!status) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (!status.configured)
+        throw Error("Set up AI in Settings before regenerating.");
+      const result = await generateYearbook(path, status, {
+        friends: [slot],
+        refreshFriend: slot,
+        conversations: !!story.sources,
+      });
+      if (!result.yearbook) throw Error("No updated report was returned.");
+      changed(result.yearbook);
+      setRevision((n) => n + 1);
+      report.current?.scrollIntoView({ block: "start" });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
-    <section className="yearbook duo">
+    <section className="yearbook duo" ref={report}>
       <small>✦　AI FRIENDSHIP STORY</small>
+      {revision > 0 && <div role="status">Report updated</div>}
       <h2>{story.title}</h2>
       {story.story && <p>{story.story}</p>}
       {(!story.story ||
@@ -46,8 +92,8 @@ export function Friendship({
             !story.theirPersonality ||
             !story.dynamic))) && (
         <p>
-          This saved report is incomplete. Regenerate the AI Yearbook on Home to
-          replace it.
+          This report is incomplete. You can regenerate just this friendship
+          below.
         </p>
       )}
 
@@ -101,7 +147,7 @@ export function Friendship({
           {story.roast}
         </blockquote>
       )}
-      <div className="duo-highlights">
+      <div className="duo-highlights" key={revision}>
         {story.sources &&
           sections.map(([title, category]) => {
             const keys = ([category, `${category}2`] as const).filter(
@@ -163,6 +209,21 @@ export function Friendship({
           Include conversations in Home → AI Yearbook for personalized moments.
         </p>
       )}
+      <div className="report-refresh">
+        <button className="soft" disabled={busy || !status} onClick={refresh}>
+          {busy ? "Regenerating…" : "Regenerate this report"}
+        </button>
+        <span>
+          {story.sources
+            ? "Sends this friend’s name and up to 2,000 unredacted texts from this chat to Fireworks."
+            : "Sends this friend’s name and statistics to Fireworks."}{" "}
+          {status?.sponsor && (
+            <>Requests and results pass through {status.sponsor}. </>
+          )}
+          Other reports stay unchanged.
+        </span>
+      </div>
+      {error && <p role="alert">{error}</p>}
     </section>
   );
 }
