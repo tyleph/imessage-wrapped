@@ -145,7 +145,7 @@ test("AI stays out of exports and appears on the selected friendship", async ({
           insideJoke: "Cereal counts as soup.",
           yourPersonality:"Early riser",theirPersonality:"Night owl",dynamic:"You take turns.",
           controversial:"A bold breakfast opinion.",
-          sources: { insideJoke: { date: "01-02", focus: 10, line: 10 },controversial:{date:"01-03",focus:0,line:1,mine:false} },
+          sources: { local2: {localTitle:"😂 Got a laugh", date:"01-04",time:"12:34",line:401,focus:1}, insideJoke: { date: "01-02", focus: 10, line: 10 },controversial:{date:"01-03",focus:0,line:1,mine:false} },
           roast: "Get some sleep.",
         },
       },
@@ -169,11 +169,12 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await expect(page.locator(".duo")).toContainText("May was busy.");
   await expect(page.locator(".duo")).toContainText("Cereal counts as soup.");
   await expect(page.locator(".duo-profiles")).toContainText("Early riser");
-  await expect(page.locator(".duo-moment")).toHaveCount(2);
+  await expect(page.locator(".duo-moment")).toHaveCount(3);
   await expect(page.getByText("Memorable quotes")).toHaveCount(0);
   await page.route("**/replays/ai-0-controversial", route=>route.fulfill({json:[{mine:false,who:"Sam",text:"Breakfast is a lifestyle.",time:"08:00"}]}));
   await expect(page.locator(".original-text")).toHaveCount(0);
   await expect(page.locator(".duo-roast")).toContainText("Get some sleep.");
+  await expect(page.locator(".duo")).toContainText("Got a laugh");
   await page.getByText("Show original").click();
   await expect(page.locator(".original-text")).toContainText("Breakfast is a lifestyle.");
   await page.getByText("Hide original").click();

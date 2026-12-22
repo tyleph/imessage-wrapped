@@ -16,7 +16,14 @@ export type FriendStory = Partial<Record<PickKind | `${PickKind}2`, string>> & {
   dynamic?: string;
   sources?: Record<
     string,
-    { focus: number; date: string; line: number; time?: string; mine?: boolean }
+    {
+      focus: number;
+      date: string;
+      localTitle?: string;
+      line: number;
+      time?: string;
+      mine?: boolean;
+    }
   >;
   yourPersonality?: string;
   theirPersonality?: string;

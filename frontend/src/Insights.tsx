@@ -94,7 +94,7 @@ export function Insights({
                   status.result.text}
               </p>
               {Object.values(status.result.yearbook?.friendships ?? {}).some(
-                (f) => !f.yourPersonality,
+                (f) => f.yourPersonality === undefined,
               ) && (
                 <p>
                   This saved yearbook uses the previous format. Generate again

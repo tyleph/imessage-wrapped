@@ -124,11 +124,29 @@ export function Friendship({
               </div>
             );
           })}
+        {Object.entries(story.sources ?? {}).map(([key, source]) =>
+          source.localTitle ? (
+            <div className="duo-moment" key={key}>
+              <h3>{source.localTitle}</h3>
+              <p>
+                {source.date} · {source.time}
+              </p>
+              <button
+                className="soft"
+                onClick={() =>
+                  replay("ai-" + slot + "-" + key, friend.name, source.focus)
+                }
+              >
+                View exchange
+              </button>
+            </div>
+          ) : null,
+        )}
       </div>
       {story.sources && Object.keys(story.sources).length === 0 && (
         <p>No highlights could be verified against the sampled messages.</p>
       )}
-      {story.yourPersonality && !story.sources && (
+      {!story.sources && (
         <p>
           Include conversations in Home → AI Yearbook for personalized moments.
         </p>

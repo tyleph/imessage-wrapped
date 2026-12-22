@@ -33,19 +33,20 @@ FRIEND_SYSTEM = (
 Write a mini yearbook about this friendship. You means the viewer and contact means the person named in name. Names mentioned within texts may refer to anyone. Each excerpt is separate. Missing IDs within an excerpt indicate omitted messages. Never connect a setup to a reply across gaps or attribute a reaction to the author of the message.
 title: playful and specific, under 30 characters.
 Each narrative field gets ONE complete sentence. Its FollowUp field is the second sentence, a payoff that builds on the first. Aim for 15–22 words per sentence. Write like a friend who remembers the funniest detail. Skip generic compliments.
-story: open on a specific pattern, change across months or topic from the texts. storyFollowUp: land a witty callback to that detail. Never assume plans happened. Without excerpts use statistics only. Overnight texts and monthly totals combine both speakers.
-yourPersonality and theirPersonality: only a playful 2–4 word nickname for each speaker based on their own sent volume and median reply time. The app supplies the supporting statistics.
-dynamic: show how one person texts. dynamicFollowUp: contrast the other person's style using measured habits or a concrete reply.
+story: open on a specific bit or topic from the texts. storyFollowUp: land a witty callback to that detail. Never assume plans happened. Without excerpts use monthly patterns only.
+With excerpts, ignore timestamps, counts, initiation, follow-ups, volume and reply speed entirely. Write about conversational chemistry.
+yourPersonality: address the viewer as you. theirPersonality: refer to the contact by name. Write one or two witty sentences EACH, grounded in that speaker's actual word choices, humor or recurring topics. Show their role through a specific habit. No generic labels or diagnoses.
+dynamic: choose a concrete conversational move by one speaker. dynamicFollowUp: show how the other plays along, escalates or undercuts it. Find a detail that would make this description wrong for another friendship.
 roast: set up an affectionate joke about the duo. roastFollowUp: deliver the punchline. Avoid absolutes, diagnoses and repeating the story.
 With excerpts, look for one strong moment in EACH category before looking for seconds. Leave unsupported picks empty. insideJoke needs a distinctive running bit on separate dates. funniest needs a setup and punchline together. unhinged can be an absurd tangent, dramatic overreaction or wild comparison. controversial can be a playful hot take or real disagreement, even about something trivial. Ordinary plans do not count.
-For each pick, copy the message ID into its Evidence field. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
+For each pick, copy a distinctive run of 3–8 consecutive words from one message into its Evidence field, without quotation marks. For inside jokes copy only the recurring phrase. Evidence is verbatim data, exempt from the narration rules. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
 )
 OVERALL_FIELDS = dict(personality=40, description=190, roast=200, punchline=200)
 FRIEND_FIELDS = dict(
     title=48,
     story=490,
-    yourPersonality=48,
-    theirPersonality=48,
+    yourPersonality=360,
+    theirPersonality=360,
     dynamic=420,
     roast=420,
 )
@@ -141,14 +142,16 @@ def clean_friendship(story, name):
             "yourPersonality",
             "theirPersonality",
         ):
-            # Legacy profiles had a 180-character limit.
-            if key in MOMENTS:
-                limit = MOMENTS[key]
-            elif key.endswith("Personality"):
-                limit = 180
-            else:
-                limit = FRIEND_FIELDS[key]
+            limit = MOMENTS[key] if key in MOMENTS else FRIEND_FIELDS[key]
+            if key.endswith("Personality"):
+                value = value.split(" — ")[0] if "messages sent" in value else value
             value = complete_prose(value, limit)
+            if key in (
+                "dynamic",
+                "yourPersonality",
+                "theirPersonality",
+            ) and metric_prose(value):
+                value = ""
         if isinstance(value, str):
             # Preserve literal names like "Best Friend" across repeated reads.
             value = re.sub(
@@ -179,7 +182,50 @@ def clean_friendship(story, name):
     return clean
 
 
-def display_result(state, sid, friends):
+def add_local_picks(story, windows):
+    """Use only snapshot metadata. Message bodies stay behind the exchange button."""
+    sources = story.get("sources")
+    if sources is None:
+        return
+    used = {source["line"] // 200 for source in sources.values()}
+    choices = {}
+    for w, window in enumerate(windows):
+        rows = window["rows"]
+        if w in used or not rows:
+            continue
+        switches = [i for i in range(1, len(rows)) if rows[i][2] != rows[i - 1][2]]
+        for i, (_, stamp, mine, taps) in enumerate(rows):
+            if "laugh" in taps:
+                choices.setdefault("😂 Got a laugh", []).append((len(switches), w, i))
+            if stamp[6:8] in ("00", "01", "02", "03", "04") and switches:
+                choices.setdefault("🌙 After midnight", []).append(
+                    (len(switches), w, i)
+                )
+        if switches:
+            choices.setdefault("🏓 Back and forth", []).append(
+                (len(switches), w, switches[len(switches) // 2])
+            )
+    for title in ("😂 Got a laugh", "🌙 After midnight", "🏓 Back and forth"):
+        if len(sources) >= 3:
+            break
+        options = [item for item in choices.get(title, []) if item[1] not in used]
+        if not options:
+            continue
+        _, w, i = max(options)
+        used.add(w)
+        _, stamp, mine, _ = windows[w]["rows"][i]
+        date, clock = stamp.split()
+        sources[f"local{w}"] = dict(
+            localTitle=title,
+            date=date,
+            time=clock,
+            mine=mine,
+            line=w * 200 + i,
+            focus=i,
+        )
+
+
+def display_result(state, sid, friends, samples=None):
     if state.get("sid") != sid:
         return None
     result = state.get("result")
@@ -190,14 +236,17 @@ def display_result(state, sid, friends):
         slot: clean_friendship(story, friends[int(slot)]["name"])
         for slot, story in book["friendships"].items()
     }
+    if samples:
+        for slot, story in friendships.items():
+            add_local_picks(story, samples[int(slot)])
     return dict(result, yearbook=dict(book, friendships=friendships))
 
 
-def current(folder, year, demo, sid, friends):
+def current(folder, year, demo, sid, friends, samples=None):
     path = folder / f'ai-{"demo" if demo else "local"}-{year}.json'
     if path.exists():
         state = json.loads(path.read_text())
-        result = display_result(state, sid, friends)
+        result = display_result(state, sid, friends, samples)
         return result.get("yearbook") if result else None
     return None
 
@@ -409,11 +458,12 @@ def friendship_request(stats, windows, texts, limit):
             groups.append((iter(sorted(lines, key=lambda x: abs(x[0] - focus))), []))
     content = dict(stats)
     if groups:
+        content = {k: stats[k] for k in ("name", "year") if k in stats}
         content["excerpts"] = []
         content["format"] = (
             "Each row is [ID, month-day and time, author, text, reactions]. "
-            "Evidence is the ID alone. Only for insideJoke and insideJoke2 use "
-            "ID|exact recurring phrase with two distinctive words. "
+            "Evidence: exact phrase from one text, without ID or speaker. "
+            "Reuse two distinctive words from the phrase in the description. "
             "Never cite reactions or infer who reacted."
         )
     remaining = limit - len(serialize(content).encode())
@@ -451,13 +501,15 @@ def friendship_request(stats, windows, texts, limit):
         content["excerpts"] = excerpts
     fields = {}
     for key, length in FRIEND_FIELDS.items():
+        if not excerpts and key in ("dynamic", "yourPersonality", "theirPersonality"):
+            continue
         if key in ("story", "dynamic", "roast"):
             fields[key] = fields[key + "FollowUp"] = length // 2 - 2
         else:
             fields[key] = length
     if excerpts:
         for k, n in MOMENTS.items():
-            fields[k + "Evidence"] = 100 if k.startswith("insideJoke") else 8
+            fields[k + "Evidence"] = 110
             fields[k] = n
     payload = request(FRIEND_SYSTEM, content, fields)
     size = len(payload["messages"][1]["content"].encode())
@@ -502,15 +554,22 @@ def locate_exchange(windows, texts, detail, source):
                 candidates.append((w, i))
     if len(candidates) == 1:
         return candidates[0]
-    raise HTTPException(404, "Couldn’t reliably match this highlight to saved messages.")
+    raise HTTPException(
+        404, "Couldn’t reliably match this highlight to saved messages."
+    )
 
 
-def profile(nickname, sent, reply):
-    # The model names the style. Only measured values describe the speaker.
-    fact = f"{sent:,} message" + ("" if sent == 1 else "s") + " sent"
-    if reply and reply != "—":
-        fact += f" · {reply} median reply"
-    return f"{nickname} — {fact}"
+def metric_prose(value):
+    return bool(
+        re.search(
+            r"\b(?:median|seconds?|minutes?|hours?|follow[- ]?ups?|reply (?:speed|time)|"
+            r"response (?:speed|time)|message (?:count|volume)|messages sent|"
+            r"(?:fast|slow|quick|instant) (?:replies|texter)|\d+[smh])\b|"
+            r"\d[\d,]* (?:messages?|texts?|replies)",
+            value,
+            re.I,
+        )
+    )
 
 
 def ground_moments(book, payload):
@@ -523,29 +582,21 @@ def ground_moments(book, payload):
         first = narration(book[key], limit)
         second = narration(book.pop(key + "FollowUp"), limit)
         book[key] = sentence_pair(first, second) if first and second else first
-    if "youSent" in content:
-        sent = content["youSent"]
-        if not book["story"]:
-            book["story"] = (
-                f"You exchanged {content['exchanged']:,} messages with {name}. "
-                f"You wrote {sent:,} of them and {name} sent the other "
-                f"{content['exchanged'] - sent:,}."
-            )
-        for key in ("yourPersonality", "theirPersonality"):
-            label = book[key]
-            if len(label.split()) > 4 or narrator_drift(label) or has_quote(label):
-                book[key] = "Texting style"
-        book["yourPersonality"] = profile(
-            book["yourPersonality"], sent, content["medianYourReply"]
-        )
-        book["theirPersonality"] = profile(
-            book["theirPersonality"],
-            content["exchanged"] - sent,
-            content["medianTheirReply"],
-        )
     excerpts = content.get("excerpts", [])
     if not excerpts:
+        for key in ("dynamic", "yourPersonality", "theirPersonality"):
+            book[key] = ""
+        if not book.get("story") and "exchanged" in content:
+            book["story"] = (
+                f"You exchanged {content['exchanged']:,} messages with {name}."
+            )
         return clean_friendship(book, name)
+
+    for key in ("yourPersonality", "theirPersonality"):
+        book[key] = narration(book.get(key, ""), FRIEND_FIELDS[key])
+    if not book.get("story"):
+        book["story"] = book.get("dynamic") or book.get("title", "")
+        book["dynamic"] = ""
 
     lines = {
         n: (stamp, author, normalized(text))
@@ -557,22 +608,33 @@ def ground_moments(book, payload):
     for kind in MOMENTS:
         evidence = book.pop(kind + "Evidence").strip()
         detail = narration(book.pop(kind), MOMENTS[kind])
+        if not detail or not evidence:
+            continue
         citation = re.fullmatch(r"#?([0-9]{1,8})(?:\s*\|(.+))?", evidence)
-        if not detail or not citation:
-            continue
-        n = int(citation[1])
-        if n not in lines:
-            continue
+        if citation:
+            # A supplied ID must be correct. Never repair it with another date.
+            n = int(citation[1])
+            if n not in lines or (kind.startswith("insideJoke") and not citation[2]):
+                continue
+            _, author, text = lines[n]
+            phrase = re.split(r"\s+#?\d+\s*\|", citation[2] or text, maxsplit=1)[
+                0
+            ].strip()
+            speaker = "You" if author == "you" else name
+            if normalized(phrase) not in text:
+                phrase = re.sub(rf"^{re.escape(speaker)}:? +", "", phrase, flags=re.I)
+        else:
+            phrase = normalized(evidence)
+            needle = f" {phrase} "
+            matches = [i for i, (_, _, body) in lines.items() if needle in f" {body} "]
+            if not matches or (
+                not kind.startswith("insideJoke")
+                and (len(matches) != 1 or len(phrase.split()) < 3)
+            ):
+                continue
+            n = matches[-1]
         stamp, author, text = lines[n]
         date, clock = stamp.split()
-        # Never reassign a bad ID to a plausible match elsewhere. Accept a
-        # redundant speaker prefix only if it agrees with the source author.
-        if kind.startswith("insideJoke") and not citation[2]:
-            continue
-        phrase = re.split(r"\s+#?\d+\s*\|", citation[2] or text, maxsplit=1)[0].strip()
-        speaker = "You" if author == "you" else name
-        if normalized(phrase) not in text:
-            phrase = re.sub(rf"^{re.escape(speaker)}:? +", "", phrase, flags=re.I)
         needle = f" {normalized(phrase)} "
         if needle not in f" {text} " or text in used:
             continue
@@ -778,7 +840,9 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             hasCache=bool(
                 state.get("analyses") or state.get("result") or state.get("portraits")
             ),
-            result=display_result(state, sid, snap["data"]["friends"]),
+            result=display_result(
+                state, sid, snap["data"]["friends"], snap.get("samples")
+            ),
         )
 
     @app.post(prefix + "/balance")
@@ -913,8 +977,10 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             state.update(result=answer, sid=sid)
             with snapshot_lock:
                 save(path, state)
-                context(year, sid)
-            return answer
+                snap, _, _ = context(year, sid)
+            return display_result(
+                state, sid, snap["data"]["friends"], snap.get("samples")
+            )
         finally:
             budget_lock.release()
 
