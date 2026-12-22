@@ -128,6 +128,7 @@ export function Friendship({
           source.localTitle ? (
             <div className="duo-moment" key={key}>
               <h3>{source.localTitle}</h3>
+              <small className="moment-caption">{source.localCaption}</small>
               <p>
                 {source.date} · {source.time}
               </p>

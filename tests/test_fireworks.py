@@ -554,12 +554,17 @@ def test_callback_requires_distinctive_words_on_separate_days():
     )
 
 
-def test_stats_only_mode_does_not_invent_personality(setup):
+def test_stats_only_profiles_use_local_metadata(setup):
     c, p, d, calls = setup
     _, result = generate(c, p, dict(friends=[0]))
     story = result.json()["yearbook"]["friendships"]["0"]
-    assert not story["dynamic"] and not story["yourPersonality"]
-    assert not story["theirPersonality"] and "sources" not in story
+    assert not story["dynamic"] and "sources" not in story
+    assert story["yourPersonality"] and story["theirPersonality"]
+    assert "excerpts" not in calls[0]["messages"][1]["content"]
+    assert (
+        "yourPersonality"
+        not in calls[0]["response_format"]["json_schema"]["schema"]["properties"]
+    )
 
 
 def test_old_yearbook_replay_keeps_focus_with_more_context(
@@ -761,3 +766,56 @@ def test_profiles_use_the_conversation_not_stat_suffixes():
     for key in ("yourPersonality", "theirPersonality"):
         assert result[key] == story[key]
     assert result["dynamic"] == story["dynamic"] + " " + story["dynamicFollowUp"]
+
+
+def test_saved_profiles_preserve_good_sentences_and_resolve_roles():
+    story = dict(
+        story="The narrator was surprised, with contact revealing the plot to the narrator.",
+        dynamic="The narrator’s idea became the contact’s punchline.",
+        yourPersonality="You turn a grocery list into a heist. I loved it.",
+        theirPersonality="Their median reply is 8s.",
+        sources={},
+    )
+    state = dict(sid="s", result=dict(yearbook=dict(friendships={"0": story})))
+    rows = [["a", "04-01 14:00", True, []], ["b", "04-01 14:02", False, ["laugh"]]]
+    report = fw.display_result(state, "s", [dict(name="Sam")], [[dict(rows=rows)]])
+    duo = report["yearbook"]["friendships"]["0"]
+    assert duo["story"] == "You were surprised, with Sam revealing the plot to you."
+    assert duo["dynamic"] == "Your idea became Sam’s punchline."
+    assert duo["yourPersonality"] == "You turn a grocery list into a heist."
+    assert "Sam got a laugh" in duo["theirPersonality"]
+    assert (
+        fw.reader_voice("Make eye contact and contact the hotel.", "Sam")
+        == "Make eye contact and contact the hotel."
+    )
+    assert "narrator" in story["story"]
+
+
+def test_highlight_captions_describe_the_selected_sample():
+    def window(hour, taps, turns):
+        return dict(
+            rows=[
+                [str(i), f"10-01 {hour}:30", bool(i % 2), taps if i == 0 else []]
+                for i in range(turns + 1)
+            ]
+        )
+
+    story = dict(sources={})
+    fw.add_local_picks(
+        story, [window("12", ["laugh"], 3), window("01", [], 2), window("09", [], 5)]
+    )
+    picks = story["sources"]
+    assert "laugh reaction" in picks["local0"]["localCaption"]
+    assert "midnight and 5 AM" in picks["local1"]["localCaption"]
+    assert "5 speaker changes" in picks["local2"]["localCaption"]
+
+
+def test_profile_backup_uses_only_the_right_speakers_writing():
+    excerpts = [
+        [
+            [0, "01-01 12:00", "you", "WHAT IS THIS", []],
+            [1, "01-01 12:01", "contact", "No way!!!", []],
+        ]
+    ]
+    assert "caps lock" in fw.writing_style(excerpts, "you", "Sam")
+    assert "punctuation" in fw.writing_style(excerpts, "contact", "Sam")

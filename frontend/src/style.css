@@ -732,6 +732,13 @@ canvas {
   font-size: 17px;
   color: #edddff;
 }
+.moment-caption {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.45;
+  color: #d3cce7;
+  font-size: 14px;
+}
 .duo-moment:only-child {
   grid-column: 1/-1;
 }

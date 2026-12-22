@@ -20,6 +20,7 @@ export type FriendStory = Partial<Record<PickKind | `${PickKind}2`, string>> & {
       focus: number;
       date: string;
       localTitle?: string;
+      localCaption?: string;
       line: number;
       time?: string;
       mine?: boolean;
