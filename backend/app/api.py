@@ -134,9 +134,13 @@ def create(demo=True, phone=False, pair=None):
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
-        if demo and not phone and (not s or s.get("version") != 3):
+        if demo and not phone and (not s or s.get("version") != 4):
             refresh(year, True)
             s = read(year, True)
+        if s and not phone:
+            s["data"]["yearbook"] = fireworks.current(
+                PRIVATE, year, demo, s["data"]["id"]
+            )
         return dict(
             data=s["data"] if s else None, demo=demo, phone=phone, pairing=bool(pair)
         )

@@ -19,7 +19,17 @@ def setup(tmp_path, monkeypatch):
 
     def fake(key, payload):
         calls.append(payload)
-        return dict(inputs=1100, outputs=50, text="Fictional roast")
+        slots = json.loads(payload["messages"][1]["content"])["friends"]
+        book = dict(
+            personality="The Comet",
+            description="Fictional description",
+            roast="Fictional roast",
+        )
+        if slots:
+            book["friendships"] = {
+                k: dict(title="The arc", story="Spring", roast="Burn") for k in slots
+            }
+        return dict(inputs=1100, outputs=50, text=json.dumps(book))
 
     monkeypatch.setattr(fw, "complete", fake)
     return c, path + "/" + data["id"] + "/ai", data, calls
@@ -97,3 +107,45 @@ def test_provider_contract(monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "post", fake)
     assert fw.complete("example", {})["text"] == "Hello"
+
+
+def test_friend_slots_and_visibility(setup):
+    client, path, d, calls = setup
+    year = path.split("/" + d["id"])[0]
+    sel = dict(friends=[1, 4])
+    p = client.post(path + "/preview", json=sel).json()
+    payload = json.loads(p["messages"][1]["content"])
+    assert set(payload["friends"]) == {"1", "4"}
+    assert (
+        sum(payload["friends"]["4"]["monthlyExchanges"].values())
+        == d["friends"][4]["count"]
+    )
+    assert "name" not in payload["friends"]["1"]
+    assert not payload["clips"]
+    assert (
+        client.post(
+            path + "/generate",
+            json=dict(friends=[0], approval=p["approval"], confirmed=True),
+        ).status_code
+        == 409
+    )
+    p = client.post(path + "/preview", json=sel).json()
+    assert client.post(
+        path + "/generate", json=dict(**sel, approval=p["approval"], confirmed=True)
+    ).is_success
+    book = client.get(year).json()["data"]["yearbook"]
+    assert set(book["friendships"]) == {"1", "4"}
+    assert len(calls) == 1
+    assert client.delete(path).is_success
+    assert client.get(year).json()["data"]["yearbook"] is None
+
+
+def test_wrong_friend_rejected():
+    schema = fw.output_format(["2"])["json_schema"]["schema"]
+    with pytest.raises(ValueError):
+        fw.parse_book(
+            json.dumps(
+                dict(personality="A", description="B", roast="C", friendships={})
+            ),
+            schema,
+        )
