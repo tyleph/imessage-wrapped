@@ -192,7 +192,23 @@ class Approval(Selection):
     confirmed: bool
 
 
+def invite_parts(value):
+    match = re.fullmatch(
+        r"lor1\.(left-on-read-sponsor\.[a-z0-9-]{1,63})\.([a-f0-9]{64})", value
+    )
+    if match:
+        return ("https://" + match[1] + ".workers.dev", match[2])
+
+
 def credential(folder):
+    invite = folder / "sponsor.invite"
+    if invite.exists():
+        if invite.is_symlink() or invite.stat().st_mode & 0o077:
+            raise HTTPException(503, "Check invite file permissions.")
+        value = invite.read_text().strip()
+        if not invite_parts(value):
+            raise HTTPException(503, "Invalid invite. Run setup_invite.py again.")
+        return value
     path = folder / "fireworks.key"
     if path.exists():
         if path.is_symlink() or path.stat().st_mode & 0o077:
@@ -204,9 +220,22 @@ def credential(folder):
 def complete(key, payload):
     try:
         with httpx.Client(timeout=180, trust_env=False) as client:
-            response = client.post(
-                ENDPOINT, json=payload, headers={"Authorization": "Bearer " + key}
+            sponsor = invite_parts(key)
+            endpoint, token = (
+                (sponsor[0] + "/generate", sponsor[1]) if sponsor else (ENDPOINT, key)
             )
+            response = client.post(
+                endpoint, json=payload, headers={"Authorization": "Bearer " + token}
+            )
+            if sponsor and response.status_code in (401, 403):
+                raise HTTPException(
+                    403, "Invite invalid or revoked. Check with your sponsor."
+                )
+            if sponsor and response.status_code == 402:
+                raise HTTPException(
+                    402,
+                    "Your invite has insufficient remaining credit. Completed analyses are saved.",
+                )
             if response.status_code in (401, 403):
                 raise HTTPException(
                     502, "Fireworks denied access. Check the key and model permissions."
@@ -585,7 +614,7 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             "portraits", {}
         )
         reserve = 0 if cached else RESERVE + sum(item[3] for item in plan.values())
-        digest = fingerprint([plan, final, cached])
+        digest = fingerprint([plan, final, cached, invite_parts(credential(store()))])
         return path, state, content, plan, final, cached, reserve, digest
 
     prefix = "/api/years/{year}/{sid}/ai"
@@ -593,8 +622,10 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
     @app.get(prefix)
     def status(year: int, sid: str):
         snap, _, state = context(year, sid)
+        key = credential(store())
         return dict(
-            configured=bool(credential(store())),
+            configured=bool(key),
+            sponsor=(invite_parts(key) or (None,))[0],
             spent=state["spent"] / 1e8,
             limit=annual_limit(store(), demo) / 1e8,
             runLimit=LIMIT / 1e8,
@@ -603,6 +634,28 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             ),
             result=display_result(state, sid, snap["data"]["friends"]),
         )
+
+    @app.post(prefix + "/balance")
+    def balance(year: int, sid: str):
+        context(year, sid)
+        sponsor = invite_parts(credential(store()))
+        if not sponsor:
+            raise HTTPException(409, "No invite configured.")
+        try:
+            with httpx.Client(timeout=10, trust_env=False) as client:
+                response = client.post(
+                    sponsor[0] + "/balance",
+                    headers={"Authorization": "Bearer " + sponsor[1]},
+                )
+                response.raise_for_status()
+                data = response.json()
+                return {
+                    field: float(data[field]) for field in ("spent", "limit", "reserve")
+                }
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise HTTPException(
+                502, "Could not verify invite. Check the sponsor or code."
+            ) from None
 
     @app.post(prefix + "/preview")
     def preview(year: int, sid: str, selection: Selection):
@@ -695,6 +748,8 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                             502, "Invalid AI result. Completed analyses retained."
                         ) from None
                 except HTTPException as exc:
+                    if exc.status_code in (402, 403):
+                        state["spent"] -= hold
                     if exc.status_code == 429:
                         saved = sum(
                             source in state["analyses"] for source, *_ in plan.values()

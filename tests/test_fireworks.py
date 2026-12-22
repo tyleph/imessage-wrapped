@@ -451,3 +451,44 @@ def test_name_changes_invalidate_stats_and_portrait_cache(setup, tmp_path):
     assert json.loads(calls[-1]["messages"][1]["content"])["friendNames"] == {
         "0": "Robin Quinn"
     }
+
+
+def test_sponsored_route_is_bound_to_approval(setup, monkeypatch, tmp_path):
+    import httpx
+
+    c, p, d, calls = setup
+    file = tmp_path / "sponsor.invite"
+    file.write_text("lor1.left-on-read-sponsor.example." + "a" * 64)
+    file.chmod(0o600)
+    host = "https://left-on-read-sponsor.example.workers.dev"
+    assert c.get(p).json()["sponsor"] == host
+    prev = c.post(p + "/preview", json={}).json()
+    file.write_text("lor1.left-on-read-sponsor.example." + "b" * 64)
+    assert (
+        c.post(
+            p + "/generate", json=dict(approval=prev["approval"], confirmed=True)
+        ).status_code
+        == 409
+    )
+    monkeypatch.setattr(fw, "complete", real_complete)
+    original = httpx.Client.post
+
+    def fake(self, url, **kwargs):
+        if not url.startswith("https://"):
+            return original(self, url, **kwargs)
+        assert kwargs["headers"]["Authorization"] == "Bearer " + "b" * 64
+        if url == host + "/balance":
+            assert "json" not in kwargs
+            return httpx.Response(
+                200,
+                json=dict(limit=0.10, spent=0.03, reserve=0.01372),
+                request=httpx.Request("POST", url),
+            )
+        assert url == host + "/generate"
+        return httpx.Response(402)
+
+    monkeypatch.setattr(httpx.Client, "post", fake)
+    assert c.post(p + "/balance").json()["spent"] == 0.03
+    assert generate(c, p, {})[1].status_code == 402
+    assert c.get(p).json()["spent"] == 0
+    assert fw.invite_parts("lor1.left-on-read-sponsor.example/evil." + "a" * 64) is None
