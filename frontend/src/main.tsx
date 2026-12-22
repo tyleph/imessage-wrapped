@@ -90,6 +90,23 @@ function App() {
           R({ key, name, focus }),
       }
     : null;
+  const insights = info && d && (
+    <Insights
+      settings={page === "Settings"}
+      openSettings={() => go("Settings")}
+      openFriend={(slot) => go("People", slot)}
+      changed={(yearbook) =>
+        I((prev) =>
+          prev?.data?.id === d.id
+            ? { ...prev, data: { ...prev.data, yearbook } }
+            : prev,
+        )
+      }
+      key={d.id}
+      d={d}
+      demo={info.demo}
+    />
+  );
   return (
     <div className="shell">
       <nav>
@@ -165,7 +182,9 @@ function App() {
         {d && actions && page !== "Settings" && (
           <>
             {page === "Home" ? (
-              <Home {...actions} play={() => S(true)} />
+              <Home key={d.id} {...actions} play={() => S(true)}>
+                {insights}
+              </Home>
             ) : (
               <Explore {...actions} page={page} index={index} />
             )}
@@ -192,26 +211,19 @@ function App() {
             )}
           </>
         )}
-        {page === "Settings" && info && d && (
-          <Insights
-            openFriend={(slot) => go("People", slot)}
-            changed={(yearbook) =>
-              I((prev) =>
-                prev?.data?.id === d.id
-                  ? { ...prev, data: { ...prev.data, yearbook } }
-                  : prev,
-              )
-            }
-            key={d.id}
-            d={d}
-            demo={info.demo}
-          />
-        )}
+        {page === "Settings" && insights}
       </main>
     </div>
   );
 }
-function Home({ d, go, play, share }: Actions & { play: () => void }) {
+function Home({
+  d,
+  go,
+  play,
+  share,
+  children,
+}: Actions & { play: () => void; children: React.ReactNode }) {
+  const [expanded, setExpanded] = useState<boolean>();
   return (
     <>
       <div className="hero">
@@ -233,10 +245,24 @@ function Home({ d, go, play, share }: Actions & { play: () => void }) {
             in <em>texts.</em>
           </h1>
           <p>{num(d.count)} messages. One wild scroll.</p>
-          <button className="primary" onClick={play}>
-            ▶　Play Wrapped
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button className="primary" onClick={play}>
+              ▶　Play Wrapped
+            </button>
+            <button
+              className="primary yearbook-toggle"
+              aria-expanded={!!expanded}
+              aria-controls="home-yearbook"
+              onClick={() => setExpanded(!expanded)}
+            >
+              <span aria-hidden="true">✦ </span>
+              {d.yearbook ? "View AI Yearbook" : "AI Yearbook"}
+            </button>
+          </div>
         </div>
+      </div>
+      <div id="home-yearbook" hidden={!expanded}>
+        {expanded !== undefined && children}
       </div>
       <div className="heading">
         <h2>At a glance</h2>

@@ -812,3 +812,15 @@ canvas {
   text-decoration: underline;
   text-underline-offset: 0.13em;
 }
+.hero .yearbook-toggle {
+  color: white;
+  background: #391c86;
+  box-shadow: inset 0 0 0 1px #ffffff70;
+}
+.hero .yearbook-toggle[aria-expanded="true"] {
+  background: #ede6ff;
+  color: #391c86;
+}
+#home-yearbook {
+  margin-top: 14px;
+}

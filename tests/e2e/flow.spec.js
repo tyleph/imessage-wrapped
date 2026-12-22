@@ -16,7 +16,7 @@ for (const width of [390, 1280])
         .click({ timeout: 4000 });
     await expect(page.locator(".hero")).toBeVisible();
     await page.screenshot({ path: "/tmp/demo" + width + ".png" });
-    await page.locator(".hero button").click();
+    await page.getByRole("button", { name: /Play Wrapped/ }).click();
     await click("Pause");
     await page.keyboard.press("ArrowRight");
     await click("Next ›");
@@ -53,11 +53,18 @@ for (const width of [390, 1280])
     await expect(page.locator(".member .signals").first()).toBeVisible();
     await page.locator(".member").first().waitFor();
     await click("Settings");
+    await expect(page.getByRole("button", { name: "Preview locally" })).toHaveCount(0);
+    await click("Home");
+    await click("AI Yearbook");
     await page.getByText(/Friendship stories/).click();
     const options=page.locator(".insights details input");
     await expect(options.nth(5)).toBeDisabled();
     await options.first().uncheck();
     await expect(options.nth(5)).toBeEnabled();
+    await click("AI Yearbook");
+    await expect(options.first()).toBeHidden();
+    await click("AI Yearbook");
+    await expect(options.first()).not.toBeChecked();
     await options.first().check();
     await click("Preview locally");
     await expect(page.getByText(/Choose extra moments/)).toHaveCount(0);
@@ -71,6 +78,7 @@ for (const width of [390, 1280])
     await expect(page.locator(".insights pre").last()).toContainText('"friends"');
     await expect(page.locator(".insights pre").first()).not.toContainText('"excerpts"');
     await click("Cancel");
+    await click("Settings");
     // The next viewport uses this same demo snapshot and its replay IDs.
     const refreshed = page.waitForResponse(
       (r) => r.url().endsWith("/refresh") && r.request().method() === "POST",
@@ -82,10 +90,19 @@ for (const width of [390, 1280])
 test("AI stays out of exports and appears on the selected friendship", async ({
   page,
 }) => {
+  let saved;
+  const posts = [];
+  page.on("request", r => { if (r.method() === "POST") posts.push(r.url()); });
+  await page.route("**/ai", async route => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.result = {yearbook:saved, inputs:100, outputs:30, cost:0.001};
+    await route.fulfill({response:res,json});
+  });
   await page.route("**/api/years/*", async (route) => {
     const res = await route.fetch();
     const json = await res.json();
-    json.data.yearbook = {
+    saved = json.data.yearbook = {
       personality: "Night courier",
       description: "You never sleep.",
       roast: "Midnight again.",
@@ -104,6 +121,16 @@ test("AI stays out of exports and appears on the selected friendship", async ({
     await route.fulfill({ response: res, json });
   });
   await page.goto("/");
+  await page.getByRole("button", {name:"View AI Yearbook"}).click();
+  await expect(page.locator(".insights")).toContainText("Midnight again.");
+  await expect(page.getByRole("button", { name: "Preview locally" })).toHaveCount(0);
+  await expect(page.getByText("Delete AI results and cache")).toHaveCount(0);
+  await page.getByText("Regenerate", {exact:true}).click();
+  await expect(page.getByRole("button", { name: "Preview locally" })).toBeVisible();
+  await page.getByText("Back to results").click();
+  expect(posts).toEqual([]);
+  await page.getByRole("button", {name:"Settings",exact:true}).click();
+  await expect(page.getByText("Delete AI results and cache")).toBeVisible();
   await page.getByRole("button", { name: "Activity", exact: true }).click();
   await expect(page.locator(".yearbook")).toContainText("Night courier");
   await page.getByRole("button", { name: "People", exact: true }).click();
@@ -124,7 +151,7 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await page.getByText("Close ×").click();
   await expect(page.locator(".timeline>div")).toHaveCount(12);
   await page.getByRole("button", { name: "Home", exact: true }).click();
-  await page.locator(".hero button").click();
+  await page.getByRole("button", { name: /Play Wrapped/ }).click();
   for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
   await expect(page.locator(".story")).toContainText("The arc");
   await expect(page.locator(".story").getByText("Share")).toHaveCount(0);
