@@ -90,6 +90,7 @@ for (const width of [390, 1280])
     expect(sent[0].conversations).toBe(width !== 390);
     expect(sent[0].friends.sort()).toEqual([0,1,2,3,4]);
     await expect(page.locator(".insights pre")).toHaveCount(0);
+    await page.unroute("**/ai");
     await click("Settings");
     // The next viewport uses this same demo snapshot and its replay IDs.
     const refreshed = page.waitForResponse(
