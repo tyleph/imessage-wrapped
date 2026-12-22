@@ -30,33 +30,10 @@ def test_flow(tmp_path, monkeypatch):
     assert client.delete(path).is_success
 
 
-def test_pairing(tmp_path, monkeypatch):
-    from backend.app.pairing import Pair
-
-    monkeypatch.setattr(api, "PRIVATE", tmp_path)
-    pair = Pair("phone.test:8766")
-    mac = TestClient(
-        api.create(pair=pair),
-        base_url="http://localhost:8765",
-        headers={"x-wrapped": "1"},
-    )
-    phone = TestClient(
-        api.create(phone=True, pair=pair),
-        base_url="https://phone.test:8766",
-        headers={"x-wrapped": "1"},
-    )
+def test_loopback_only():
+    app = api.create()
+    client = TestClient(app, base_url="http://localhost:8765", headers={"x-wrapped": "1"})
     path = "/api/years/2025"
-    assert phone.get(path).status_code == 403
-    assert mac.post("/api/invite").json().startswith("data:image")
-    ticket = pair.ticket
-    code = phone.post("/api/claim", content=ticket).json()
-    assert phone.post("/api/claim", content=ticket).status_code == 403
-    assert phone.get(path).status_code == 403
-    assert mac.post("/api/approve", content=code).is_success
-    assert phone.get(path).is_success
-    assert phone.delete(path).status_code == 405
-    assert mac.post("/api/disconnect").is_success
-    assert phone.get(path).status_code == 403
-    mac.post("/api/invite")
-    pair.expires = 0
-    assert phone.post("/api/claim", content=pair.ticket).status_code == 403
+    assert client.get(path, headers={"host": "192.168.1.1:8765"}).status_code == 403
+    assert client.post(path + "/refresh", headers={"origin": "https://example.org"}).status_code == 403
+    assert not any(route.path.startswith(("/api/claim", "/api/disconnect", "/api/status")) for route in app.routes)

@@ -89,8 +89,6 @@ export type Data = {
 export type Info = {
   data: Data | null;
   demo: boolean;
-  phone: boolean;
-  pairing: boolean;
 };
 export type Line = { who: string; text: string; time: string; mine: boolean };
 export type Card = {

@@ -3,7 +3,6 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 from backend.app import api, fireworks as fw
-from backend.app.pairing import Pair
 
 real_complete = fw.complete
 
@@ -100,8 +99,6 @@ def test_individual_then_overall_and_incremental_cache(setup):
     url = p.removesuffix("/ai") + "/replays/ai-1-insideJoke"
     rows = c.get(url).json()
     assert "cereal soup" in rows[story["sources"]["insideJoke"]["focus"]]["text"]
-    with pytest.raises(fw.HTTPException):
-        api.replay(d["year"], True, d["id"], "ai-1-insideJoke", phone=True)
     assert r.json()["cost"] == 0.000195
     sel["friends"].append(0)
     prev, r = generate(c, p, sel)
@@ -192,11 +189,6 @@ def test_failed_requests_reserved_and_capped(setup, monkeypatch):
     assert send().status_code == 409
     assert len(calls) == fw.LIMIT // fw.RESERVE
     assert c.get(p).json()["spent"] < 0.10
-
-
-def test_no_routes_on_phone():
-    app = api.create(phone=True, pair=Pair("phone.test"))
-    assert not any("/ai" in route.path for route in app.routes)
 
 
 def test_provider_contract(monkeypatch):

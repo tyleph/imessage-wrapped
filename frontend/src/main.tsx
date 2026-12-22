@@ -11,7 +11,6 @@ import {
   type Card,
 } from "./api";
 import "./style.css";
-import { Pairing, PhoneGate } from "./Pairing";
 import { Explore } from "./Explore";
 import { Story } from "./Story";
 import { Modal, Replay, Share } from "./Media";
@@ -109,9 +108,7 @@ function App() {
         <header>
           <h2>{page === "Home" ? "Your recap" : page}</h2>
           <div className="flex gap-3 items-center">
-            <small>
-              {info?.demo ? "Demo" : info?.phone ? "Paired" : "On this Mac"}
-            </small>
+            <small>{info?.demo ? "Demo" : "On this Mac"}</small>
             <select
               aria-label="Year"
               disabled={busy}
@@ -147,21 +144,17 @@ function App() {
                 ? "Updated " + d.updated + " · " + d.coverage
                 : "Choose a year and generate your recap on the Mac."}
             </p>
-            {!info.phone && (
-              <>
-                <button
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => sync("POST")}
-                >
-                  {d ? "Refresh Wrapped" : "Generate Wrapped"}
-                </button>{" "}
-                {d && !info.demo && (
-                  <button disabled={busy} onClick={() => sync("DELETE")}>
-                    Delete snapshot
-                  </button>
-                )}
-              </>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => sync("POST")}
+            >
+              {d ? "Refresh Wrapped" : "Generate Wrapped"}
+            </button>{" "}
+            {d && !info.demo && (
+              <button disabled={busy} onClick={() => sync("DELETE")}>
+                Delete snapshot
+              </button>
             )}
             <p>
               Snapshots contain names and statistics. Replay text loads only
@@ -199,7 +192,7 @@ function App() {
             )}
           </>
         )}
-        {page === "Settings" && info && !info.phone && d && (
+        {page === "Settings" && info && d && (
           <Insights
             openFriend={(slot) => go("People", slot)}
             changed={(yearbook) =>
@@ -213,16 +206,6 @@ function App() {
             d={d}
             demo={info.demo}
           />
-        )}
-        {page === "Settings" && info?.pairing && <Pairing phone={info.phone} />}
-        {page === "Settings" && !info?.pairing && (
-          <section>
-            <h3>iPhone pairing is off</h3>
-            <p>
-              Start with a trusted HTTPS certificate to enable it. See the setup
-              guide in README.md.
-            </p>
-          </section>
         )}
       </main>
     </div>
@@ -319,12 +302,4 @@ export function Avatar({ name, i }: { name: string; i: number }) {
     </i>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  location.port === "8766" ? (
-    <PhoneGate>
-      <App />
-    </PhoneGate>
-  ) : (
-    <App />
-  ),
-);
+createRoot(document.getElementById("root")!).render(<App />);
