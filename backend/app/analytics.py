@@ -304,3 +304,90 @@ def peak_periods(rows, rx):
         if best >= 2:
             focal = max(range(start, end), key=lambda i: weights[i][metric])
             yield kind, best, unit, rows[start:end], focal - start
+
+
+def friendship_windows(rows, reactions):
+    """Choose up to twelve disjoint DM excerpts. Persist references only."""
+    sessions = []
+    for m in rows:
+        if not m.guid or not m.text.strip():
+            continue
+        if not sessions or m.t - sessions[-1][-1].t >= 3600:
+            sessions.append([])
+        sessions[-1].append(m)
+
+    def impact(m):
+        taps = reactions.get(m.guid, [])
+        return (
+            5 * taps.count("laugh") + 2 * len(taps) + min(3, len(EMOJI.findall(m.text)))
+        )
+
+    candidates = []
+    for session in sessions:
+        for start in range(0, len(session), 200):
+            chunk = session[start : start + 200]
+            focus = max(
+                range(len(chunk)),
+                key=lambda i: (impact(chunk[i]), -abs(i - len(chunk) // 2)),
+            )
+            turns = sum(a.who != b.who for a, b in zip(chunk, chunk[1:]))
+            late = sum(m.dt.hour < 5 for m in chunk)
+            candidates.append((chunk, focus, turns, late, impact(chunk[focus])))
+
+    # Reward three-word callbacks that appear in separate exchanges.
+    def phrases(chunk):
+        found = set()
+        for m in chunk:
+            words = re.findall(r"[^\W\d_]+", m.text.casefold())
+            found.update(zip(words, words[1:], words[2:]))
+        return found
+
+    by_window = {chunk[0].guid: phrases(chunk) for chunk, *_ in candidates}
+    counts = Counter(p for group in by_window.values() for p in sorted(group))
+    recurring = {p for p, n in counts.most_common(5) if n >= 2}
+    result = []
+    months = set()
+    remaining = 1000
+    for mode in ("reactions", "late", "callback", "callback", *["turns"] * 8):
+        if not candidates or not remaining:
+            break
+
+        def score(item):
+            chunk, focus, turns, late, hits = item
+            special = {
+                "reactions": hits,
+                "late": late,
+                "callback": len(recurring & by_window[chunk[0].guid]),
+            }.get(mode, 0)
+            return (
+                bool(turns),
+                special,
+                chunk[focus].dt.month not in months,
+                turns + min(20, hits),
+                len(chunk),
+            )
+
+        chosen = max(candidates, key=score)
+        candidates.remove(chosen)
+        chunk, focus, _, _, _ = chosen
+        months.add(chunk[focus].dt.month)
+        if len(chunk) > remaining:
+            start = max(0, min(focus - remaining // 2, len(chunk) - remaining))
+            chunk = chunk[start : start + remaining]
+            focus -= start
+        remaining -= len(chunk)
+        result.append(
+            dict(
+                focus=focus,
+                rows=[
+                    [
+                        m.guid,
+                        m.dt.strftime("%m-%d %H:%M"),
+                        m.who == ME,
+                        reactions.get(m.guid, [])[:8],
+                    ]
+                    for m in chunk
+                ],
+            )
+        )
+    return result

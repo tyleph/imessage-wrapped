@@ -49,6 +49,34 @@ def read(year, demo):
     return json.loads(path.read_text())
 
 
+def message_texts(year, demo, ids):
+    if not ids:
+        return {}
+    if demo:
+        wanted = set(ids)
+        return {m.guid: m.text for m in sample(year)[2] if m.guid in wanted}
+    texts = {}
+    try:
+        db = readonly(DB)
+        try:
+            for start in range(0, len(ids), 500):
+                batch = ids[start : start + 500]
+                for guid, plain, blob in db.execute(
+                    "select guid,text,attributedBody from message where guid in ("
+                    + ",".join("?" for _ in batch)
+                    + ")",
+                    batch,
+                ):
+                    texts[guid] = (
+                        (plain or body_text(blob) or "").replace("\ufffc", "").strip()
+                    )
+        finally:
+            db.close()
+    except sqlite3.Error:
+        raise HTTPException(503, "Check Messages access and try again.") from None
+    return texts
+
+
 def replay(year, demo, sid, key):
     snap = read(year, demo)
     if not snap or snap["data"]["id"] != sid:
@@ -56,22 +84,7 @@ def replay(year, demo, sid, key):
     if key not in snap["refs"]:
         raise HTTPException(404, "Unknown moment.")
     refs = snap["refs"][key]
-    if demo:
-        texts = {m.guid: m.text for m in sample(year)[2]}
-    else:
-        db = readonly(DB)
-        try:
-            texts = {
-                guid: (plain or body_text(blob) or "").replace("\ufffc", "").strip()
-                for guid, plain, blob in db.execute(
-                    "select guid,text,attributedBody from message where guid in ("
-                    + ",".join("?" for _ in refs)
-                    + ")",
-                    [x[0] for x in refs],
-                )
-            }
-        finally:
-            db.close()
+    texts = message_texts(year, demo, [x[0] for x in refs])
     return [
         dict(
             who=name,
@@ -134,7 +147,7 @@ def create(demo=True, phone=False, pair=None):
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
-        if demo and not phone and (not s or s.get("version") != 4):
+        if demo and not phone and (not s or s.get("version") != 5):
             refresh(year, True)
             s = read(year, True)
         if s and not phone:
@@ -149,7 +162,7 @@ def create(demo=True, phone=False, pair=None):
 
         from . import fireworks
 
-        fireworks.install(app, demo, lambda: PRIVATE, read, replay, lock)
+        fireworks.install(app, demo, lambda: PRIVATE, read, replay, lock, message_texts)
 
         @app.post("/api/years/{year}/refresh")
         def update(year: int):

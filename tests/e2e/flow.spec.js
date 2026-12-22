@@ -50,6 +50,13 @@ for (const width of [390, 1280])
     await click("Settings");
     await click("Preview locally");
     await expect(page.locator(".insights pre")).toContainText('"clips": []');
+    await expect(page.locator(".insights pre")).toContainText('"excerpts"');
+    await expect(page.locator(".insights li")).toHaveCount(5);
+    await page.getByLabel("Include conversations with selected friends").uncheck();
+    await expect(page.locator(".insights pre")).toHaveCount(0);
+    await click("Preview locally");
+    await expect(page.locator(".insights pre")).toContainText('"friends"');
+    await expect(page.locator(".insights pre")).not.toContainText('"excerpts"');
     await page.locator(".insights summary").last().click();
     await page
       .locator(".insights details")
@@ -61,7 +68,13 @@ for (const width of [390, 1280])
     await click("Preview locally");
     await expect(page.locator(".insights pre")).toContainText('"lines"');
     await click("Cancel");
+    // The next viewport uses this same demo snapshot and its replay IDs.
+    const refreshed = page.waitForResponse(
+      (r) => r.url().endsWith("/refresh") && r.request().method() === "POST",
+    );
     await click("Refresh Wrapped");
+    expect((await refreshed).ok()).toBe(true);
+    await expect(page.getByRole("button", { name: "Refresh Wrapped" })).toBeEnabled();
   });
 test("AI stays out of exports and appears on the selected friendship", async ({
   page,
