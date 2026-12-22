@@ -79,7 +79,7 @@ export type Data = {
   reply: string;
   hour: [number, number][];
   emoji: Pair[];
-  phrases: Pair[];
+  vocabulary?: Pair[];
   friends: Friend[];
   groups: Group[];
   months: { name: string; count: number; top: Pair[] }[];

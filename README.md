@@ -35,7 +35,7 @@ Open [your local app](http://127.0.0.1:8765). Choose **Settings → Refresh Wrap
 Settings can delete the selected snapshot without changing Messages, other years or old standalone HTML reports. Restart the server after changing time zones.
 
 - Play Wrapped. Tap either edge, hold to pause or use arrows. Guess or skip a quiz. Close a replay and choose Resume.
-- People and Groups show the busiest 20 in each category. Select from the list or the mobile menu. Activity has monthly rankings, recipient breakdowns, a selectable weekday heatmap and phrases.
+- People and Groups show the busiest 20 in each category. Select from the list or the mobile menu. Activity has monthly rankings, recipient breakdowns, a selectable weekday heatmap and a Top vocabulary cloud. It counts each word or phrase (up to three words) once per sent message, requires use on multiple days and filters common English filler. A phrase replaces shorter fragments when it accounts for at least 70% of their messages. Select a term to see its count.
 - Preview PNGs before saving. Names are hidden by default. Images may still be identifying. A share card never includes the replay transcript.
 - Counts reflect locally available iMessage rows including media. Activity uses local time. Reaction awards count additions. A new session starts after six hours. Ghosted counts question marks before such gaps and cannot establish intent. Contacts with several addresses can merge. Unmatched handles get guest names.
 

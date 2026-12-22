@@ -3,6 +3,7 @@ from datetime import datetime
 from calendar import month_abbr, day_abbr
 import time, re, secrets
 from .analytics import (
+    top_vocabulary,
     first_replies,
     friendship_windows,
     peak_periods,
@@ -161,7 +162,7 @@ def build(year, source):
     )
     days = defaultdict(Counter)
     cells = [Counter() for _ in range(168)]
-    phrases, emoji, hours = Counter(), Counter(), Counter()
+    emoji, hours = Counter(), Counter()
     for m in mine:
         name = dest.get(m.guid, "Unassigned")
         days[m.dt.date()][name] += 1
@@ -169,8 +170,6 @@ def build(year, source):
         cells[m.dt.weekday() * 24 + m.dt.hour][name] += 1
         text = re.sub(r"https?://\S+|\S+@\S+", "", m.text.lower())
         emoji.update(EMOJI.findall(text))
-        tokens = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)?", text)
-        phrases.update(" ".join(p) for p in zip(tokens, tokens[1:], tokens[2:]))
     day = max(days, key=lambda day: sum(days[day].values()), default=None)
     months = []
     for i in range(1, 13):
@@ -244,7 +243,7 @@ def build(year, source):
         recipients=days[day].most_common() if day else [],
         cells=[dict(n=sum(c.values()), top=c.most_common(3)) for c in cells],
         emoji=emoji.most_common(10),
-        phrases=phrases.most_common(10),
+        vocabulary=top_vocabulary(mine),
         late=late,
         doubles=doubles,
         title=title,

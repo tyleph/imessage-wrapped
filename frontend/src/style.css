@@ -782,3 +782,33 @@ canvas {
   font-size: 13px;
   color: #573696;
 }
+.vocabulary {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  max-width: 42rem;
+  margin: 1.5rem auto;
+}
+.vocabulary button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 32px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: #bcaffe;
+}
+.vocabulary button:nth-child(3n) {
+  color: #ffaed3;
+}
+.vocabulary button:nth-child(3n + 2) {
+  color: #8adcfb;
+}
+.vocabulary button[aria-pressed="true"] {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 0.13em;
+}

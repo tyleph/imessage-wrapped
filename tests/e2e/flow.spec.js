@@ -40,6 +40,10 @@ for (const width of [390, 1280])
       "After midnight",
     );
     await expect(page.getByText("Median first reply")).toBeVisible();
+    const cloud = page.getByRole("group", { name: "Top vocabulary" });
+    await cloud.getByRole("button", { name: "on my way" }).click();
+    await expect(page.locator(".vocabulary + div")).toHaveText(/“on my way” in [0-9,]+ sent messages/);
+    expect(await cloud.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(page.locator(".heat button")).toHaveCount(168);
     await expect(page.locator(".signals").first()).toBeVisible();
     await page.locator(".moments button").first().click();
