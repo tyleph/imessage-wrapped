@@ -39,10 +39,22 @@ test("AI copy uses selected friends only and is marked private", () => {
       personality: "Night courier",
       description: "A",
       roast: "Burn",
-      friendships: { 1: { title: "The arc", story: "Spring", roast: "Roast" } },
+      friendships: {
+        1: {
+          title: "The arc",
+          story: "Spring",
+          roast: "Roast",
+          funniest: "Soup debate",
+        },
+      },
     },
   } as unknown as Data);
   const privateSlides = slides.filter((x) => x.ai);
-  expect(privateSlides.map((x) => x.caption)).toEqual(["Spring", "A", "Burn"]);
+  expect(privateSlides.map((x) => x.caption)).toEqual([
+    "Spring",
+    "Soup debate",
+    "A",
+    "Burn",
+  ]);
   expect(privateSlides[0].title).toContain("Maya");
 });

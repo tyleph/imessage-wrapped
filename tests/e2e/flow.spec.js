@@ -49,24 +49,16 @@ for (const width of [390, 1280])
     await page.locator(".member").first().waitFor();
     await click("Settings");
     await click("Preview locally");
-    await expect(page.locator(".insights pre")).toContainText('"clips": []');
-    await expect(page.locator(".insights pre")).toContainText('"excerpts"');
+    await expect(page.getByText(/Choose extra moments/)).toHaveCount(0);
+    await expect(page.locator(".insights pre")).toHaveCount(6);
+    await expect(page.locator(".insights pre").first()).toContainText('"excerpts"');
+    await expect(page.locator(".insights pre").last()).not.toContainText('"excerpts"');
     await expect(page.locator(".insights li")).toHaveCount(5);
     await page.getByLabel("Include conversations with selected friends").uncheck();
     await expect(page.locator(".insights pre")).toHaveCount(0);
     await click("Preview locally");
-    await expect(page.locator(".insights pre")).toContainText('"friends"');
-    await expect(page.locator(".insights pre")).not.toContainText('"excerpts"');
-    await page.locator(".insights summary").last().click();
-    await page
-      .locator(".insights details")
-      .last()
-      .locator("input")
-      .first()
-      .check();
-    await expect(page.locator(".insights pre")).toHaveCount(0);
-    await click("Preview locally");
-    await expect(page.locator(".insights pre")).toContainText('"lines"');
+    await expect(page.locator(".insights pre").last()).toContainText('"friends"');
+    await expect(page.locator(".insights pre").first()).not.toContainText('"excerpts"');
     await click("Cancel");
     // The next viewport uses this same demo snapshot and its replay IDs.
     const refreshed = page.waitForResponse(
@@ -90,6 +82,8 @@ test("AI stays out of exports and appears on the selected friendship", async ({
         0: {
           title: "The arc",
           story: "May was busy.",
+          insideJoke: "Cereal counts as soup.",
+          sources: { insideJoke: { date: "01-02", focus: 0, line: 0 } },
           roast: "Get some sleep.",
         },
       },
@@ -101,6 +95,11 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await expect(page.locator(".yearbook")).toContainText("Night courier");
   await page.getByRole("button", { name: "People", exact: true }).click();
   await expect(page.locator(".duo")).toContainText("May was busy.");
+  await expect(page.locator(".duo-moment")).toContainText("Cereal counts as soup.");
+  await page.route("**/replays/ai-0-insideJoke", route=>route.fulfill({json:[{mine:true,who:"You",text:"Is cereal soup?",time:"08:00"}]}));
+  await page.getByText("▶ Related exchange · 01-02").click();
+  await expect(page.locator(".thread [data-focus=true]")).toContainText("Is cereal soup?");
+  await page.getByText("Close ×").click();
   await expect(page.locator(".timeline>div")).toHaveCount(12);
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.locator(".hero button").click();

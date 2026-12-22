@@ -8,7 +8,16 @@ export type Highlight = {
   date: string;
   reason: string;
 };
-export type FriendStory = { title: string; story: string; roast: string };
+export type FriendStory = {
+  title: string;
+  story: string;
+  roast: string;
+  dynamic?: string;
+  sources?: Record<string, { focus: number; date: string; line: number }>;
+  insideJoke?: string;
+  funniest?: string;
+  unhinged?: string;
+};
 export type Yearbook = {
   personality: string;
   description: string;
@@ -53,7 +62,7 @@ export type Group = {
   highlights: { id: string; label: string }[];
 };
 export type Data = {
-  conversationSamples?: boolean;
+  sampleLimit?: number;
   yearbook?: Yearbook | null;
   traits?: Trait[];
   moments?: Highlight[];

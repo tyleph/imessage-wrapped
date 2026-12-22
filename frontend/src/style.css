@@ -727,3 +727,14 @@ canvas {
 .story[data-ai="true"] .frame {
   justify-content: safe center;
 }
+
+.duo-moment {
+  border-top: 1px solid currentColor;
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+}
+.duo-moment small {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}

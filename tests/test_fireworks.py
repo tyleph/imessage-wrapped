@@ -21,47 +21,143 @@ def setup(tmp_path, monkeypatch):
 
     def fake(key, payload):
         calls.append(payload)
-        slots = json.loads(payload["messages"][1]["content"])["friends"]
-        book = dict(
-            personality="The Comet",
-            description="Fictional description",
-            roast="Fictional roast",
-        )
-        if slots:
-            book["friendships"] = {
-                k: dict(title="The arc", story="Spring", roast="Burn") for k in slots
-            }
+        fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+        book = {field: "Fictional " + field for field in fields}
+        if "insideJoke" in fields:
+            book["insideJokeEvidence"] = "cereal soup"
+            book["unhingedEvidence"] = "this line never existed"
         return dict(inputs=1100, outputs=50, text=json.dumps(book))
 
     monkeypatch.setattr(fw, "complete", fake)
     return c, path + "/" + data["id"] + "/ai", data, calls
 
 
+def generate(c, p, sel):
+    preview = c.post(p + "/preview", json=sel).json()
+    r = c.post(
+        p + "/generate", json=dict(**sel, approval=preview["approval"], confirmed=True)
+    )
+    return preview, r
+
+
 def test_preview_binding_and_cache(setup):
     c, p, d, calls = setup
-    clips = [d["moments"][0]["id"]]
-    prev = c.post(p + "/preview", json=dict(clips=[])).json()
-    assert not json.loads(prev["messages"][1]["content"])["clips"]
-    body = dict(clips=clips, approval=prev["approval"], confirmed=True)
-    assert c.post(p + "/generate", json=body).status_code == 409
+    assert c.post(p + "/preview", json=dict(clips=["no"])).status_code == 422
+    prev = c.post(p + "/preview", json={}).json()
+    body = dict(approval=prev["approval"], confirmed=True)
+    assert c.post(p + "/generate", json=dict(**body, friends=[1])).status_code == 409
     assert not calls
-    prev = c.post(p + "/preview", json=dict(clips=clips)).json()
-    body["approval"] = prev["approval"]
-    assert json.loads(prev["messages"][1]["content"])["clips"][0]["lines"]
-    assert c.post(p + "/generate", json=body).is_success
-    assert calls[0]["reasoning_effort"] == "none"
-    assert calls[0]["messages"] == prev["messages"]
     assert c.post(p + "/generate", json=body).status_code == 409
-    prev = c.post(p + "/preview", json=dict(clips=clips)).json()
-    assert prev["cached"]
-    body["approval"] = prev["approval"]
-    assert c.post(p + "/generate", json=body).is_success
+    prev, r = generate(c, p, {})
+    assert r.is_success and calls[0]["reasoning_effort"] == "none"
+    assert calls[0]["messages"] == prev["requests"][0]["messages"]
+    prev, r = generate(c, p, {})
+    assert prev["cached"] and not prev["requests"] and r.json()["cost"] == 0
     assert len(calls) == 1
     status = c.get(p).json()
     assert "fictional-only" not in str(status)
     assert status["spent"] == 0.000065
     assert c.delete(p).is_success
-    assert c.get(p).json() == dict(status, result=None)
+    assert c.get(p).json() == dict(status, result=None, hasCache=False)
+
+
+def test_individual_then_overall_and_incremental_cache(setup):
+    c, p, d, calls = setup
+    sel = dict(friends=[1, 4], conversations=True)
+    preview, r = generate(c, p, sel)
+    assert r.is_success
+    assert len(calls) == 3
+    assert len(preview["requests"]) == 3
+    for i, slot in enumerate(["1", "4"]):
+        assert calls[i]["messages"] == preview["requests"][i]["messages"]
+        content = json.loads(calls[i]["messages"][1]["content"])
+        assert "name" not in content and "friends" not in content
+        assert (
+            sum(content["monthlyExchanges"].values())
+            == d["friends"][int(slot)]["count"]
+        )
+        assert (
+            sum(map(len, content["excerpts"]))
+            == preview["samples"][slot]["messages"]
+            <= 2000
+        )
+    final = json.loads(calls[-1]["messages"][1]["content"])
+    assert set(final["friends"]) == {"1", "4"}
+    assert "excerpts" not in str(final)
+    assert "dynamic" in final["friends"]["1"]
+    story = r.json()["yearbook"]["friendships"]["1"]
+    assert "insideJoke" in story and "unhinged" not in story
+    assert "Evidence" not in str(story)
+    url = p.removesuffix("/ai") + "/replays/ai-1-insideJoke"
+    rows = c.get(url).json()
+    assert "cereal soup" in rows[story["sources"]["insideJoke"]["focus"]]["text"]
+    with pytest.raises(fw.HTTPException):
+        api.replay(d["year"], True, d["id"], "ai-1-insideJoke", phone=True)
+    assert r.json()["cost"] == 0.000195
+    sel["friends"].append(0)
+    prev, r = generate(c, p, sel)
+    assert len(calls) == 5 and len(prev["requests"]) == 2
+    assert prev["samples"]["4"]["cached"]
+    prev, r = generate(c, p, sel)
+    assert prev["cached"] and len(calls) == 5
+    assert r.json()["cost"] == 0
+    year = p.split("/" + d["id"])[0]
+    assert set(c.get(year).json()["data"]["yearbook"]["friendships"]) == {"0", "1", "4"}
+    assert c.delete(p).is_success
+    assert c.get(year).json()["data"]["yearbook"] is None
+    assert c.get(url).status_code == 404
+    assert not c.post(p + "/preview", json=sel).json()["samples"]["1"]["cached"]
+
+
+def test_resume_after_partial_failure(setup, monkeypatch):
+    c, p, d, calls = setup
+    good = fw.complete
+
+    def fail_second(key, payload):
+        if len(calls) == 1:
+            raise fw.HTTPException(429, "rate limit")
+        return good(key, payload)
+
+    monkeypatch.setattr(fw, "complete", fail_second)
+    sel = dict(friends=[1, 2])
+    _, r = generate(c, p, sel)
+    assert r.status_code == 429 and c.get(p).json()["result"] is None
+    assert "1 of 2" in r.json()["detail"]
+    monkeypatch.setattr(fw, "complete", good)
+    prev, r = generate(c, p, sel)
+    assert prev["samples"]["1"]["cached"]
+    assert len(calls) == 3 and r.is_success
+    assert "insideJoke" not in r.json()["yearbook"]["friendships"]["1"]
+
+
+def test_malformed_output_rejected():
+    schema = fw.output_format(fw.FRIEND_FIELDS)["json_schema"]["schema"]
+    with pytest.raises(ValueError):
+        fw.parse_book('{"title":"partial"}', schema)
+
+
+def test_run_budget_and_local_override(tmp_path):
+    assert fw.annual_limit(tmp_path, False) == fw.LIMIT
+    (tmp_path / "yearly-budget-usd").write_text("1")
+    assert fw.annual_limit(tmp_path, False) == 100_000_000
+    assert fw.annual_limit(tmp_path, True) == fw.LIMIT
+    texts = {str(i): "😂" * 100 for i in range(2000)}
+    windows = [
+        dict(
+            focus=100,
+            rows=[[str(i), "02-01 01:30", True, []] for i in range(j, j + 200)],
+        )
+        for j in range(0, 2000, 200)
+    ]
+    jobs = {str(i): (dict(exchanged=2000 + i), windows) for i in range(20)}
+    plan = fw.plan_friends(jobs, texts, {})
+    assert sum(task[3] for task in plan.values()) + fw.RESERVE <= fw.LIMIT < 10_000_000
+    assert all(0 < task[2]["messages"] < 2000 for task in plan.values())
+    texts = dict.fromkeys(texts, "hello")
+    payload, counts, size = fw.friendship_request(
+        {}, windows, texts, fw.MAX_CONTENT_BYTES
+    )
+    assert counts["messages"] == 2000 and size <= fw.MAX_CONTENT_BYTES
 
 
 def test_failed_requests_reserved_and_capped(setup, monkeypatch):
@@ -112,48 +208,6 @@ def test_provider_contract(monkeypatch):
     assert fw.complete("example", {})["text"] == "Hello"
 
 
-def test_friend_slots_and_visibility(setup):
-    client, path, d, calls = setup
-    year = path.split("/" + d["id"])[0]
-    sel = dict(friends=[1, 4])
-    p = client.post(path + "/preview", json=sel).json()
-    payload = json.loads(p["messages"][1]["content"])
-    assert set(payload["friends"]) == {"1", "4"}
-    assert (
-        sum(payload["friends"]["4"]["monthlyExchanges"].values())
-        == d["friends"][4]["count"]
-    )
-    assert "name" not in payload["friends"]["1"]
-    assert not payload["clips"]
-    assert (
-        client.post(
-            path + "/generate",
-            json=dict(friends=[0], approval=p["approval"], confirmed=True),
-        ).status_code
-        == 409
-    )
-    p = client.post(path + "/preview", json=sel).json()
-    assert client.post(
-        path + "/generate", json=dict(**sel, approval=p["approval"], confirmed=True)
-    ).is_success
-    book = client.get(year).json()["data"]["yearbook"]
-    assert set(book["friendships"]) == {"1", "4"}
-    assert len(calls) == 1
-    assert client.delete(path).is_success
-    assert client.get(year).json()["data"]["yearbook"] is None
-
-
-def test_wrong_friend_rejected():
-    schema = fw.output_format(["2"])["json_schema"]["schema"]
-    with pytest.raises(ValueError):
-        fw.parse_book(
-            json.dumps(
-                dict(personality="A", description="B", roast="C", friendships={})
-            ),
-            schema,
-        )
-
-
 def test_truncated_output_charged_by_usage(setup, monkeypatch):
     import httpx
 
@@ -184,59 +238,6 @@ def test_truncated_output_charged_by_usage(setup, monkeypatch):
     assert state["lastFailure"] == response.json()["detail"]
 
 
-def test_selected_conversations_bound_to_preview(setup):
-    c, p, data, calls = setup
-    sel = dict(friends=[1, 3], conversations=True)
-    preview = c.post(p + "/preview", json=sel).json()
-    content = json.loads(preview["messages"][1]["content"])
-    assert set(content["friends"]) == {"1", "3"}
-    assert not content["clips"]
-    for slot, f in content["friends"].items():
-        assert 1 <= len(f["excerpts"]) <= 12
-        assert (
-            0
-            < sum(map(len, f["excerpts"]))
-            == preview["samples"][slot]["messages"]
-            <= 1000
-        )
-        assert all(
-            " You: " in line or " Friend: " in line for w in f["excerpts"] for line in w
-        )
-    assert not calls
-    body = dict(**sel, approval=preview["approval"], confirmed=True)
-    body["conversations"] = False
-    assert c.post(p + "/generate", json=body).status_code == 409
-    assert not calls
-    body.update(
-        conversations=True, approval=c.post(p + "/preview", json=sel).json()["approval"]
-    )
-    assert c.post(p + "/generate", json=body).is_success
-    assert calls[0]["messages"] == preview["messages"]
-
-
-def test_shared_context_fits_and_skips_duplicate_highlight():
-    for n in (5, 20):
-        samples = []
-        texts = {}
-        for slot in range(n):
-            windows = []
-            for j in range(5):
-                rows = []
-                for i in range(200):
-                    key = f"{slot}-{j}-{i}"
-                    texts[key] = key + "😂" * 30
-                    rows.append([key, "01-01 03:00", bool(i % 2), ["laugh"]])
-                windows.append(dict(rows=rows, focus=100))
-            samples.append(windows)
-        content = dict(friends={str(i): {} for i in range(n)})
-        counts = fw.add_samples(content, samples, texts, {"0-0-100"})
-        size = len(fw.serialize(content).encode())
-        assert fw.MAX_CONTENT_BYTES * 0.90 < size <= fw.MAX_CONTENT_BYTES
-        sizes = [x["messages"] for x in counts.values()]
-        assert min(sizes) > 0 and max(sizes) - min(sizes) <= 1
-        assert ": 0-0-100😂" not in fw.serialize(content)
-
-
 def test_sampler_favors_laughs_and_late_nights_without_persisting_text():
     from backend.app.analytics import friendship_windows
     from backend.app.importers import Msg, ME
@@ -259,7 +260,7 @@ def test_sampler_favors_laughs_and_late_nights_without_persisting_text():
     assert windows[1]["rows"][0][0] == "13-0"
     assert "private fictional phrase" not in str(windows)
     ids = [row[0] for w in windows for row in w["rows"]]
-    assert len(ids) == len(set(ids)) == 48
+    assert len(ids) == len(set(ids)) == 60
 
 
 def test_edited_message_requires_new_preview(tmp_path, monkeypatch):
@@ -289,3 +290,30 @@ def test_edited_message_requires_new_preview(tmp_path, monkeypatch):
     assert c.post(p + "/generate", json=body).status_code == 409
     assert not sent
     assert not list(tmp_path.glob("ai-demo-*.json"))
+
+
+def test_summary_failure_does_not_repeat_friends(setup, monkeypatch):
+    c, p, _, calls = setup
+    success = fw.complete
+
+    def limited(key, payload):
+        if len(calls) == 2:
+            raise fw.HTTPException(429, "rate limit")
+        return success(key, payload)
+
+    monkeypatch.setattr(fw, "complete", limited)
+    sel = dict(friends=[0, 1])
+    _, r = generate(c, p, sel)
+    assert r.status_code == 429 and "2 of 2" in r.json()["detail"]
+    monkeypatch.setattr(fw, "complete", success)
+    prev, r = generate(c, p, sel)
+    assert r.is_success and len(prev["requests"]) == 1 and len(calls) == 3
+    assert prev["requests"][0]["label"] == "Overall personality"
+
+
+def test_prompt_holds_reject_overspending(setup, monkeypatch):
+    c, p, d, calls = setup
+    sel = dict(friends=[0, 1], conversations=True)
+    monkeypatch.setattr(fw, "annual_limit", lambda folder, demo: fw.RESERVE)
+    preview, r = generate(c, p, sel)
+    assert preview["blocked"] and r.status_code == 409 and not calls

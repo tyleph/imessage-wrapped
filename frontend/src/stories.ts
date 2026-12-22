@@ -54,8 +54,21 @@ export function stories(d: Data) {
       d.yearbook?.friendships ?? {},
     ).slice(0, 2)) {
       const friend = d.friends[Number(index)];
-      if (friend)
+      if (friend) {
         add("✦ AI · You + " + friend.name, arc.title, arc.story, { ai: true });
+        const bit = arc.insideJoke || arc.funniest || arc.unhinged;
+        if (bit)
+          add(
+            "✦ AI · You + " + friend.name,
+            arc.insideJoke
+              ? "The running joke"
+              : arc.funniest
+                ? "Funniest exchange"
+                : "Most unhinged",
+            bit,
+            { ai: true },
+          );
+      }
     }
     const hot = d.friends.reduce((a, b) =>
       a.peak.rate >= b.peak.rate ? a : b,
