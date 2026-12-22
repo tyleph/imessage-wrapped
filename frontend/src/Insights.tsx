@@ -1,7 +1,13 @@
 import { useState, useEffect } from "react";
-import { api, type Data } from "./api";
+import { api, type Data, type Yearbook } from "./api";
 
-type Result = { text: string; inputs: number; outputs: number; cost: number };
+type Result = {
+  text?: string;
+  yearbook?: Yearbook;
+  inputs: number;
+  outputs: number;
+  cost: number;
+};
 type Status = {
   configured: boolean;
   spent: number;
@@ -15,11 +21,22 @@ type Preview = {
   cached: boolean;
 };
 
-export function Insights({ d, demo }: { d: Data; demo: boolean }) {
+export function Insights({
+  d,
+  demo,
+  changed,
+}: {
+  d: Data;
+  demo: boolean;
+  changed: (book: Yearbook | null) => void;
+}) {
   const path = "years/" + d.year + "/" + d.id + "/ai";
   const [status, setStatus] = useState<Status>(),
     [preview, setPreview] = useState<Preview>(),
     [selected, select] = useState<string[]>([]),
+    [friends, pick] = useState<number[]>(() =>
+      d.friends.slice(0, 5).map((_, i) => i),
+    ),
     [busy, wait] = useState(false),
     [err, error] = useState("");
   async function load() {
@@ -37,23 +54,26 @@ export function Insights({ d, demo }: { d: Data; demo: boolean }) {
           await api<Preview>(
             path + "/preview",
             "POST",
-            JSON.stringify({ clips: selected }),
+            JSON.stringify({ clips: selected, friends }),
           ),
         );
       if (action === "generate" && preview) {
         setPreview(undefined);
-        await api(
+        const result = await api<Result>(
           path + "/generate",
           "POST",
           JSON.stringify({
             clips: selected,
             approval: preview.approval,
+            friends,
             confirmed: true,
           }),
         );
+        changed(result.yearbook ?? null);
       }
       if (action === "delete") {
         await api(path, "DELETE");
+        changed(null);
         setPreview(undefined);
       }
     } catch (e) {
@@ -71,7 +91,7 @@ export function Insights({ d, demo }: { d: Data; demo: boolean }) {
   return (
     <section className="insights">
       <small>OPTIONAL　 /　 FIREWORKS AI</small>
-      <h2>Roast my year</h2>
+      <h2>My AI yearbook</h2>
       <p>
         Nemotron Lightning · {demo ? "Fictional data" : "Personal recap"} · Mac
         only
@@ -82,7 +102,7 @@ export function Insights({ d, demo }: { d: Data; demo: boolean }) {
             <article>
               <h3>Your year in review</h3>
               <p className="whitespace-pre-wrap wrap-anywhere">
-                {status.result.text}
+                {status.result.yearbook?.roast ?? status.result.text}
               </p>
               <small>
                 {status.result.inputs.toLocaleString()} input ·{" "}
@@ -91,7 +111,7 @@ export function Insights({ d, demo }: { d: Data; demo: boolean }) {
               </small>
               <div>
                 <button disabled={busy} onClick={() => run("delete")}>
-                  Delete insight
+                  Delete AI results
                 </button>
               </div>
             </article>
@@ -117,12 +137,58 @@ export function Insights({ d, demo }: { d: Data; demo: boolean }) {
         </>
       )}
       <p>
-        Start with stats only or add private moments. Selected clips can include
-        names, times and up to 200 messages each. Fireworks may cache prompts
-        for up to 24 hours. Only include conversations you have permission to
-        share.
+        Generate your texting personality, a roast and stories for selected
+        friends. Find them in Wrapped, Activity and People. A new generation
+        replaces the previous set. Stats use numbered friend slots. Add clips
+        only if you want to share text. Selected clips can include names, times
+        and up to 200 messages each. Fireworks may cache prompts for up to 24
+        hours. Only include conversations you have permission to share.
       </p>
       <fieldset disabled={busy}>
+        {d.friends.length > 0 && (
+          <details>
+            <summary>Friendship stories · {friends.length} selected</summary>
+            <button
+              type="button"
+              className="soft"
+              onClick={() => {
+                setPreview(undefined);
+                pick(
+                  friends.length === d.friends.length
+                    ? []
+                    : d.friends.map((_, i) => i),
+                );
+              }}
+            >
+              {friends.length === d.friends.length
+                ? "Clear selection"
+                : "Select all"}
+            </button>
+            {d.friends.map((f, i) => (
+              <label key={i}>
+                <input
+                  type="checkbox"
+                  checked={friends.includes(i)}
+                  onChange={(e) => {
+                    setPreview(undefined);
+                    pick(
+                      e.target.checked
+                        ? [...friends, i]
+                        : friends.filter((x) => x !== i),
+                    );
+                  }}
+                />{" "}
+                {f.name}
+              </label>
+            ))}
+            {!d.friends[0].monthly && (
+              <p>
+                Refresh Wrapped for month-by-month timelines. Refreshing hides
+                the previous AI result.
+              </p>
+            )}
+          </details>
+        )}
         <details>
           <summary>Choose moments · {selected.length} selected</summary>
           {d.moments?.map((m) => (
@@ -174,7 +240,11 @@ export function Insights({ d, demo }: { d: Data; demo: boolean }) {
           </>
         )}
       </fieldset>
-      {busy && <p role="status">Working…</p>}
+      {busy && (
+        <p role="status">
+          Working… Longer recaps can take a couple of minutes.
+        </p>
+      )}
       {err && <p role="alert">{err}</p>}
     </section>
   );

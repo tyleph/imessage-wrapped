@@ -200,7 +200,18 @@ function App() {
           </>
         )}
         {page === "Settings" && info && !info.phone && d && (
-          <Insights key={d.id} d={d} demo={info.demo} />
+          <Insights
+            changed={(yearbook) =>
+              I((prev) =>
+                prev?.data?.id === d.id
+                  ? { ...prev, data: { ...prev.data, yearbook } }
+                  : prev,
+              )
+            }
+            key={d.id}
+            d={d}
+            demo={info.demo}
+          />
         )}
         {page === "Settings" && info?.pairing && <Pairing phone={info.phone} />}
         {page === "Settings" && !info?.pairing && (

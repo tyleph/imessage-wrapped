@@ -19,3 +19,30 @@ test("sparse recap skips empty games", () => {
   } as unknown as Data);
   expect(slides.every((s) => !s.quiz && !s.clip)).toBe(true);
 });
+test("AI copy uses selected friends only and is marked private", () => {
+  const slides = stories({
+    friends: [
+      { name: "Sam", count: 9, streak: 1, peak: { rate: 1 } },
+      { name: "Maya", count: 6, streak: 2, peak: { rate: 1 } },
+    ],
+    groups: [],
+    count: 15,
+    months: [],
+    hour: [],
+    emoji: [],
+    sent: 1,
+    doubles: 0,
+    late: 0,
+    days: 1,
+    year: 2026,
+    yearbook: {
+      personality: "Night courier",
+      description: "A",
+      roast: "Burn",
+      friendships: { 1: { title: "The arc", story: "Spring", roast: "Roast" } },
+    },
+  } as unknown as Data);
+  const privateSlides = slides.filter((x) => x.ai);
+  expect(privateSlides.map((x) => x.caption)).toEqual(["Spring", "A", "Burn"]);
+  expect(privateSlides[0].title).toContain("Maya");
+});

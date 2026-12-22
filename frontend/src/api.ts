@@ -8,7 +8,15 @@ export type Highlight = {
   date: string;
   reason: string;
 };
+export type FriendStory = { title: string; story: string; roast: string };
+export type Yearbook = {
+  personality: string;
+  description: string;
+  roast: string;
+  friendships: Record<string, FriendStory>;
+};
 export type Friend = {
+  monthly?: number[];
   moments?: Highlight[];
   name: string;
   count: number;
@@ -45,6 +53,7 @@ export type Group = {
   highlights: { id: string; label: string }[];
 };
 export type Data = {
+  yearbook?: Yearbook | null;
   traits?: Trait[];
   moments?: Highlight[];
   year: number;

@@ -668,3 +668,62 @@ canvas {
   letter-spacing: 0.09em;
   color: #c9afff;
 }
+.yearbook {
+  background:
+    radial-gradient(ellipse at top right, #593483, transparent 66%), #231c38;
+  overflow-wrap: anywhere;
+}
+.yearbook small {
+  letter-spacing: 0.12em;
+  color: #d8bdff;
+}
+.yearbook h2 {
+  color: var(--green);
+  margin-top: 12px;
+  font-size: clamp(26px, 4vw, 45px);
+  line-height: 1.04;
+}
+.yearbook p {
+  color: #f2eaff;
+  font-size: 17px;
+}
+.yearbook blockquote {
+  background: #ebe5ff;
+  color: #211435;
+  border-radius: 17px 17px 17px 3px;
+  padding: 14px 18px;
+  font-weight: 560;
+}
+.duo {
+  padding: 18px;
+}
+.duo h2 {
+  font-size: 26px;
+}
+.timeline {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 20px 0;
+  color: #ddd2fb;
+  font-size: 11px;
+  text-align: center;
+}
+.timeline > div {
+  flex: 1;
+}
+.timeline > div > div {
+  background: var(--green);
+  border-radius: 5px 5px 0 0;
+  margin-bottom: 4px;
+}
+.story[data-ai="true"] .frame strong {
+  font-size: clamp(30px, 9vw, 54px);
+  letter-spacing: -0.045em;
+}
+.story[data-ai="true"] .frame p {
+  font-size: clamp(16px, 4vw, 19px);
+}
+.story[data-ai="true"] .frame {
+  justify-content: safe center;
+}

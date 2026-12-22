@@ -65,6 +65,7 @@ def build(year, source):
         friends.append(
             dict(
                 name=labels[k],
+                monthly=[sum(m.dt.month == i for m in v) for i in range(1, 13)],
                 moments=analyze(v, labels[k], False)[1],
                 count=len(v),
                 sent=sent(v),
@@ -211,6 +212,12 @@ def build(year, source):
         featured.append(item)
         if len(featured) == 10:
             break
+    # Match using local message IDs. Two contacts may have the same display name.
+    slots = {m.guid: i for i, k in enumerate(rank(d)[:20]) for m in d[k]}
+    for highlight in featured:
+        focal = refs[highlight["id"]][highlight["focus"]][0]
+        if focal in slots:
+            highlight["friendSlot"] = slots[focal]
     data = dict(
         id=secrets.token_hex(12),
         year=year,
@@ -239,4 +246,4 @@ def build(year, source):
         direct=sum(map(len, d.values())),
         group=sum(map(len, g.values())),
     )
-    return dict(version=3, data=data, refs=refs)
+    return dict(version=4, data=data, refs=refs)
