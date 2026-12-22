@@ -99,14 +99,8 @@ export function Friendship({
                 const id = "ai-" + slot + "-" + key;
                 return (
                   <div key={key} className="duo-pick">
-                    <p>
-                      {category === "quote"
-                        ? source.mine
-                          ? "You"
-                          : friend.name
-                        : story[key]}
-                    </p>
-                    {(category === "quote" || category === "controversial") && (
+                    <p>{story[key]}</p>
+                    {category === "controversial" && (
                       <OriginalLine
                         path={`years/${year}/${sid}/replays/${id}`}
                         focus={source.focus}
@@ -126,7 +120,7 @@ export function Friendship({
           );
         })}
       {story.yourPersonality && !story.sources && (
-        <p>Include conversations in My AI yearbook for moments and quotes.</p>
+        <p>Include conversations in My AI yearbook for personalized moments.</p>
       )}
     </section>
   );
@@ -137,7 +131,6 @@ const sections: [string, PickKind][] = [
   ["Funniest exchanges", "funniest"],
   ["Most unhinged moments", "unhinged"],
   ["Most controversial statements", "controversial"],
-  ["Memorable quotes", "quote"],
 ];
 
 function OriginalLine({ path, focus }: { path: string; focus: number }) {

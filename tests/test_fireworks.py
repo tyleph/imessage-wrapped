@@ -71,7 +71,15 @@ def test_individual_then_overall_and_incremental_cache(setup):
     for i, slot in enumerate(["1", "4"]):
         assert calls[i]["messages"] == preview["requests"][i]["messages"]
         content = json.loads(calls[i]["messages"][1]["content"])
-        assert "name" not in content and "friends" not in content
+        assert (
+            content["name"] == d["friends"][int(slot)]["name"]
+            and "friends" not in content
+        )
+        assert any(
+            " " + content["name"] + " " in line
+            for w in content["excerpts"]
+            for line in w
+        )
         assert (
             sum(content["monthlyExchanges"].values())
             == d["friends"][int(slot)]["count"]
@@ -83,6 +91,7 @@ def test_individual_then_overall_and_incremental_cache(setup):
         )
     final = json.loads(calls[-1]["messages"][1]["content"])
     assert set(final["friends"]) == {"1", "4"}
+    assert final["friendNames"] == {i: d["friends"][int(i)]["name"] for i in ("1", "4")}
     assert "excerpts" not in str(final)
     assert "dynamic" in final["friends"]["1"]
     story = r.json()["yearbook"]["friendships"]["1"]
@@ -352,20 +361,14 @@ def test_matching_joined_evidence_and_multiple_picks():
         insideJoke="Breakfast round 2",
         controversialEvidence="2|Friend tacos for president. This is the political debate.",
         controversial="A taco ticket",
-        quoteEvidence="1|toast forever",
-        quote="fake quote",
-        quote2Evidence="2|tacos for president",
         unhingedEvidence="2|unrelated phrase",
         unhinged="unverified",
     )
     story = fw.ground_moments(book, payload)
     assert story["sources"]["insideJoke"]["line"] == 200
     assert story["sources"]["controversial"]["line"] == 2
-    assert (
-        story["sources"]["quote"]["line"] == 1
-        and story["sources"]["quote2"]["line"] == 2
-    )
-    assert "fake quote" not in str(story) and "unhinged" not in story
+    assert not any("quote" in field for field in fields)
+    assert "unhinged" not in story
 
 
 def test_roast_joins_two_complete_sentences():
@@ -373,3 +376,78 @@ def test_roast_joins_two_complete_sentences():
         fw.annual_roast("you start every plan. More.", "then disappear!")
         == "You start every plan. Then disappear!"
     )
+
+
+def test_saved_reports_drop_reworded_moments_and_quote_sources():
+    story = dict(
+        theirPersonality="Friend – keeper of the calendar",
+        dynamic="Friend: hurry up",
+        unhinged="Sam announces ‘save my waffles’ in a breakfast debate and Friend replies WOW.",
+        unhinged2="Sam says 'save my waffles' at breakfast and Friend fires back WOW.",
+        funniest="Friend challenges you to a karaoke duel.",
+        quote="Friend",
+        quote2="You",
+        sources={
+            k: dict(line=i * 200)
+            for i, k in enumerate(
+                ("unhinged", "unhinged2", "funniest", "quote", "quote2")
+            )
+        },
+    )
+    state = dict(sid="demo", result=dict(yearbook=dict(friendships={"0": story})))
+    report = fw.display_result(state, "demo", [dict(name="Avery Park")])["yearbook"][
+        "friendships"
+    ]["0"]
+    assert report["theirPersonality"] == "Avery Park – keeper of the calendar"
+    assert report["dynamic"] == "Avery Park: hurry up"
+    assert set(report["sources"]) == {"unhinged", "funniest"}
+    assert (
+        "unhinged2" not in report and "quote" not in report and "quote2" not in report
+    )
+    assert "quote" in story
+
+
+def test_duplicate_citations_never_shift_to_another_date():
+    windows = [
+        dict(focus=0, rows=[[str(i), f"0{i+1}-03 01:35", False, []]]) for i in range(3)
+    ]
+    texts = {"0": "save my waffles", "1": "save my waffles", "2": "a karaoke duel"}
+    name = "Avery Park"
+    payload, _, _ = fw.friendship_request(
+        dict(name=name), windows, texts, fw.MAX_CONTENT_BYTES
+    )
+    book = dict.fromkeys(
+        payload["response_format"]["json_schema"]["schema"]["properties"], ""
+    )
+    book.update(
+        unhinged="Friend demands breakfast protection.",
+        unhingedEvidence="0|Avery Park save my waffles",
+        unhinged2="The midnight bakery crisis returns.",
+        unhinged2Evidence="0|save my waffles",
+        funniest="An unexpected singing contest.",
+        funniestEvidence="400|a karaoke duel",
+    )
+    report = fw.ground_moments(book, payload)
+    assert report["unhinged"] == "Avery Park demands breakfast protection."
+    assert report["sources"]["unhinged"]["date"] == "01-03"
+    assert set(report["sources"]) == {"unhinged", "funniest"}
+
+
+def test_name_changes_invalidate_stats_and_portrait_cache(setup, tmp_path):
+    c, p, d, calls = setup
+    sel = dict(friends=[0], conversations=False)
+    prev, r = generate(c, p, sel)
+    assert r.is_success
+    assert (
+        json.loads(prev["requests"][0]["messages"][1]["content"])["name"]
+        == d["friends"][0]["name"]
+    )
+    path = next(tmp_path.glob("demo-*.json"))
+    snap = json.loads(path.read_text())
+    snap["data"]["friends"][0]["name"] = "Robin Quinn"
+    path.write_text(json.dumps(snap))
+    prev, r = generate(c, p, sel)
+    assert r.is_success and len(calls) == 4
+    assert json.loads(calls[-1]["messages"][1]["content"])["friendNames"] == {
+        "0": "Robin Quinn"
+    }

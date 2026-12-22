@@ -8,8 +8,7 @@ export type Highlight = {
   date: string;
   reason: string;
 };
-export type PickKind =
-  "insideJoke" | "funniest" | "unhinged" | "controversial" | "quote";
+export type PickKind = "insideJoke" | "funniest" | "unhinged" | "controversial";
 export type FriendStory = Partial<Record<PickKind | `${PickKind}2`, string>> & {
   title: string;
   story: string;
