@@ -149,7 +149,7 @@ def test_run_budget_and_local_override(tmp_path):
         )
         for j in range(0, 2000, 200)
     ]
-    jobs = {str(i): (dict(exchanged=2000 + i), windows) for i in range(20)}
+    jobs = {str(i): (dict(exchanged=2000 + i), windows) for i in range(5)}
     plan = fw.plan_friends(jobs, texts, {})
     assert sum(task[3] for task in plan.values()) + fw.RESERVE <= fw.LIMIT < 10_000_000
     assert all(0 < task[2]["messages"] < 2000 for task in plan.values())
@@ -317,3 +317,59 @@ def test_prompt_holds_reject_overspending(setup, monkeypatch):
     monkeypatch.setattr(fw, "annual_limit", lambda folder, demo: fw.RESERVE)
     preview, r = generate(c, p, sel)
     assert preview["blocked"] and r.status_code == 409 and not calls
+
+
+def test_five_friend_limit_and_profiles(setup):
+    c, p, d, calls = setup
+    assert c.post(p + "/preview", json={"friends": list(range(6))}).status_code == 422
+    assert not calls
+    _, r = generate(c, p, dict(friends=[1, 2, 3, 4, 5]))
+    yearbook = r.json()["yearbook"]
+    assert len(calls) == 6 and len(yearbook["friendships"]) == 5
+    assert yearbook["roast"] == "Fictional roast. Fictional punchline."
+    assert all(
+        story["yourPersonality"] and story["theirPersonality"]
+        for story in yearbook["friendships"].values()
+    )
+
+
+def test_matching_joined_evidence_and_multiple_picks():
+    windows = [
+        dict(focus=0, rows=[[str(i), "05-02 12:00", False, []] for i in range(3)]),
+        dict(focus=0, rows=[["3", "06-02 04:00", True, []]]),
+    ]
+    texts = {
+        "0": "is cereal soup?",
+        "1": "toast forever",
+        "2": "tacos for president",
+        "3": "is cereal soup?",
+    }
+    payload, _, _ = fw.friendship_request({}, windows, texts, fw.MAX_CONTENT_BYTES)
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    book = dict.fromkeys(fields, "")
+    book.update(
+        insideJokeEvidence="200|You is cereal soup? 0|Friend is cereal soup?",
+        insideJoke="Breakfast round 2",
+        controversialEvidence="2|Friend tacos for president. This is the political debate.",
+        controversial="A taco ticket",
+        quoteEvidence="1|toast forever",
+        quote="fake quote",
+        quote2Evidence="2|tacos for president",
+        unhingedEvidence="2|unrelated phrase",
+        unhinged="unverified",
+    )
+    story = fw.ground_moments(book, payload)
+    assert story["sources"]["insideJoke"]["line"] == 200
+    assert story["sources"]["controversial"]["line"] == 2
+    assert (
+        story["sources"]["quote"]["line"] == 1
+        and story["sources"]["quote2"]["line"] == 2
+    )
+    assert "fake quote" not in str(story) and "unhinged" not in story
+
+
+def test_roast_joins_two_complete_sentences():
+    assert (
+        fw.annual_roast("you start every plan. More.", "then disappear!")
+        == "You start every plan. Then disappear!"
+    )

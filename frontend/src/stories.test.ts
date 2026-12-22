@@ -22,8 +22,8 @@ test("sparse recap skips empty games", () => {
 test("AI copy uses selected friends only and is marked private", () => {
   const slides = stories({
     friends: [
-      { name: "Sam", count: 9, streak: 1, peak: { rate: 1 } },
-      { name: "Maya", count: 6, streak: 2, peak: { rate: 1 } },
+      { name: "Sam", count: 9, streak: 1 },
+      { name: "Maya", count: 6, streak: 2 },
     ],
     groups: [],
     count: 15,

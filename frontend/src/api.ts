@@ -8,15 +8,19 @@ export type Highlight = {
   date: string;
   reason: string;
 };
-export type FriendStory = {
+export type PickKind =
+  "insideJoke" | "funniest" | "unhinged" | "controversial" | "quote";
+export type FriendStory = Partial<Record<PickKind | `${PickKind}2`, string>> & {
   title: string;
   story: string;
   roast: string;
   dynamic?: string;
-  sources?: Record<string, { focus: number; date: string; line: number }>;
-  insideJoke?: string;
-  funniest?: string;
-  unhinged?: string;
+  sources?: Record<
+    string,
+    { focus: number; date: string; line: number; time?: string; mine?: boolean }
+  >;
+  yourPersonality?: string;
+  theirPersonality?: string;
 };
 export type Yearbook = {
   personality: string;
@@ -38,13 +42,6 @@ export type Friend = {
   doubles: number;
   night: number;
   gap: string;
-  peak: {
-    id: string;
-    count: number;
-    minutes: number;
-    date: string;
-    rate: number;
-  };
 };
 export type Group = {
   moments?: Highlight[];

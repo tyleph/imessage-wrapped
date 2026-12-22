@@ -201,6 +201,7 @@ function App() {
         )}
         {page === "Settings" && info && !info.phone && d && (
           <Insights
+            openFriend={(slot) => go("People", slot)}
             changed={(yearbook) =>
               I((prev) =>
                 prev?.data?.id === d.id

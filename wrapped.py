@@ -18,20 +18,7 @@ def tiles(pairs):
 def chips(counts,n=10):
     return ''.join(f'<span>{e(k)} <strong>{v:,}</strong></span>' for k,v in counts.most_common(n))
 
-def replay(ms,name,idx):
-    rate,minutes,clip=moment(ms)
-    lines=[]
-    for m in clip:
-        side='mine' if m.who==ME else 'theirs'
-        who='You' if m.who==ME else name
-        lines.append(f'<div class="{side}"><small>{e(who)} · {m.dt:%H:%M:%S}</small><div>{e(m.text or "[Media or unavailable text]")}</div></div>')
-    return f"""<details class="replay" id="clip{idx}"><summary>Replay {len(clip)} texts in {minutes} minutes
-    <small>{stamp(clip[0])} · {rate:g} texts/min</small></summary>
-    <p>Private conversation · media omitted</p>
-    <button class="play">Play</button> <button class="all">Show all</button>
-    <div class="thread">{''.join(lines)}</div></details>"""
-
-def friend(ms,name,idx):
+def friend(ms):
     starts,_,double,replies=stats(ms)
     other=[v for k,vs in replies.items() if k!=ME for v in vs]
     sent=sum(m.who==ME for m in ms)
@@ -41,7 +28,7 @@ def friend(ms,name,idx):
            ('Your reply',delay(replies[ME])),('Their reply',delay(other)),('Day streak',streak(ms)),
            ('Midnight–5 am',sum(m.dt.hour<5 for m in ms)),('Longest silence',duration(gap) if gap else '—'),
            ('Your follow-ups',double[ME])]
-    return tiles(pairs)+replay(ms,name,idx)
+    return tiles(pairs)
 
 def quote(m,labels,note):
     text=m.text or '［No text preview］'
@@ -138,10 +125,8 @@ def report(year):
     add(f'<h3>{day:%B %d} was your busiest day.</h3><p>You sent {n:,} texts.</p>'+table('Chat|Sent',daily.most_common()))
     add(f'<h3>Your week by hour</h3><p>Your favorite hour was {hour:02}:00–{hour:02}:59 with {hits:,} sent.</p>'+heat(mine,dest)+language(mine)+'</section>')
     add(f'<section id="friends"><small>02　 /　 {nd:,} DIRECT MESSAGES</small><h2>Your inner circle</h2><p>Your top five accounted for {top5/nd:.1%} of your direct messages.</p>')
-    peak,k=max((burst(d[k],5)[0],k) for k in rank[:20])
-    add(f'<article>{e(labels[k])} and you exchanged <b>{peak} texts in 5 minutes.</b>{stamp(burst(d[k],5)[1])} · <a href="#clip{rank.index(k)+1}">Replay conversation</a></article>')
     for i,k in enumerate(rank[:20],1):
-        add(card(f'{i:02}　{labels[k]}',f'{len(d[k]):,} texts',friend(d[k],labels[k],i),i<=5))
+        add(card(f'{i:02}　{labels[k]}',f'{len(d[k]):,} texts',friend(d[k]),i<=5))
     add('</section><section id="months"><small>03　 /　 THE MONTHLY CHARTS</small><h2>Who held #1?</h2>')
     rows=[]
     for mo in range(1,13):
@@ -156,10 +141,10 @@ def report(year):
     add(f'''</section><section id="notes"><small>05　 /　 HOW TO READ THIS</small><h2>Counting notes</h2>
     <p>Generated {datetime.now():%b %d, %Y} from local iMessage history in Mac local time. Includes media rows, excludes reactions and system events from volume. {len(ms)-nd-ng} unassigned messages count only in overall statistics. Sync gaps can affect results.</p>
     <p>{matched} of {len(d)} direct identities matched Contacts. A shared card merges addresses. Ten-digit local numbers assume +1. Guest labels mean no unique match. Group titles fall back to active members. Only people who posted appear.</p>
-    <p>After six hours of silence, the next author earns a start. Most ghosted counts messages containing a question mark immediately before such gaps. It cannot tell whether anyone deliberately ignored a question. Reply times measure speaker changes within six hours. A double text is each consecutive message you send within that gap. Streaks count days either person texted. Peak moments maximize combined texts per minute across rolling 5, 10, 30 and 60 minute windows. Ties favor more texts. Playback is accelerated.</p>
+    <p>After six hours of silence, the next author earns a start. Most ghosted counts messages containing a question mark immediately before such gaps. It cannot tell whether anyone deliberately ignored a question. Reply times measure speaker changes within six hours. A double text is each consecutive message you send within that gap. Streaks count days either person texted.</p>
     <p>Headliner leads volume, Jester leads laugh additions. Ties share awards. Reactions count additions this year, including later removals. Debate picks require 👎 or ❓ and two other speakers within ten minutes. Activity alone cannot establish disagreement.</p>
     <p>Style picks the first match in order — over 20% overnight, median reply under a minute, over one-third follow-ups, majority of DMs in the top five, otherwise social butterfly. Phrases use your sent texts only. Emoji detection is approximate.</p>
-    <p>This offline file contains names, full peak conversations and excerpts even when collapsed. Keep it private.</p></section></main></html>''')
+    <p>This offline file contains names and excerpts even when collapsed. Keep it private.</p></section></main></html>''')
     print(len(ms),len(mine),matched,len(d),len(g),top5,nd,ng,title,delay(quick),doubles,day,n,hour,hits,late)
     import hashlib, base64
     script=Path(__file__).with_name('interaction.js').read_text()

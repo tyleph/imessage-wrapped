@@ -169,7 +169,10 @@ export function Explore({
             onClick={() => go(page, i)}
           >
             <small>{i + 1}</small>
-            <b>{m.name}</b>
+            <b>
+              {m.name}
+              {people && d.yearbook?.friendships[i] ? " ✦" : ""}
+            </b>
             <small>{num(m.count)}</small>
           </button>
         ))}
@@ -183,7 +186,9 @@ export function Explore({
         >
           {list.map((v, i) => (
             <option value={i} key={i}>
-              {i + 1}. {v.name} · {num(v.count)}
+              {i + 1}. {v.name}
+              {people && d.yearbook?.friendships[i] ? " ✦" : ""} ·{" "}
+              {num(v.count)}
             </option>
           ))}
         </select>
@@ -191,6 +196,9 @@ export function Explore({
         <p>{num(item.count)} messages exchanged</p>
         {people && d.yearbook?.friendships[index] && (
           <Friendship
+            year={d.year}
+            sid={d.id}
+            key={d.id + ":" + index}
             slot={index}
             replay={replay}
             friend={f}
@@ -212,19 +220,6 @@ export function Explore({
                 ["Your follow-ups", f.doubles],
               ]}
             />
-            <article>
-              <small>PEAK MOMENT</small>
-              <h2>
-                {f.peak.count} texts in {f.peak.minutes} minutes
-              </h2>
-              <p>{f.peak.date}</p>
-              <button
-                className="primary"
-                onClick={() => replay(f.peak.id, f.name)}
-              >
-                ▶ Replay moment
-              </button>
-            </article>
             <p>
               Starts follow six hours of silence. Replies measure speaker
               changes within six hours. Night counts run from midnight to 5 AM.

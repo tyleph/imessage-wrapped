@@ -11,7 +11,6 @@ from .analytics import (
     role_scores,
     ME,
     stats,
-    moment,
     delay,
     duration,
     streak,
@@ -78,7 +77,6 @@ def build(year, source):
         v = d[k]
         samples.append(friendship_windows(v, rx))
         starts, _, dbl, replies = stats(v)
-        rate, mins, selected = moment(v)
         friends.append(
             dict(
                 name=labels[k],
@@ -94,13 +92,6 @@ def build(year, source):
                 doubles=dbl[ME],
                 night=sum(m.dt.hour < 5 for m in v),
                 gap=duration(max((b.t - a.t for a, b in zip(v, v[1:])), default=0)),
-                peak=dict(
-                    id=clip(selected),
-                    count=len(selected),
-                    minutes=mins,
-                    rate=rate,
-                    date=selected[0].dt.strftime("%b %d · %I:%M %p"),
-                ),
             )
         )
     groups = []

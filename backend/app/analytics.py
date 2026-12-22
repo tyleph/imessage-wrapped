@@ -56,16 +56,6 @@ def delay(nums):
     return duration(median(nums)) if nums else "—"
 
 
-def moment(ms):
-    options = []
-    for minutes in (5, 10, 30, 60):
-        n, m = burst(ms, minutes)
-        options.append((n / minutes, n, minutes, m))
-    rate, n, minutes, m = max(options)
-    start = next(i for i, x in enumerate(ms) if x is m)
-    return rate, minutes, ms[start : start + n]
-
-
 EMOJI = re.compile(
     r"(?:[🇦-🇿]{2}|[\U0001f300-\U0001faff\u2600-\u27bf]\ufe0f?[🏻-🏿]?(?:\u200d[\U0001f300-\U0001faff\u2600-\u27bf]\ufe0f?[🏻-🏿]?)*)"
 )

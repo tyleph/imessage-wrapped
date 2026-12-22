@@ -729,12 +729,56 @@ canvas {
 }
 
 .duo-moment {
-  border-top: 1px solid currentColor;
-  margin-top: 1rem;
+  border-top: 1px solid #ffffff30;
+  margin-top: 1.5rem;
   padding-top: 0.9rem;
 }
 .duo-moment small {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+}
+
+.duo-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 10px;
+  margin: 16px 0 24px;
+}
+.duo-profiles > div {
+  background: #ffffff12;
+  border-radius: 16px;
+  padding: 14px;
+}
+.duo-profiles p,
+.duo-moment p {
+  font-size: 16px;
+  line-height: 1.45;
+  margin: 8px 0 12px;
+}
+.duo-profiles small {
+  color: var(--green);
+}
+.duo-moment .no-match {
+  font-size: 14px;
+  color: #cdc2dc;
+}
+.duo-pick + .duo-pick {
+  margin-top: 18px;
+}
+.duo-pick button.soft {
+  margin: 3px 0;
+  font-size: 13px;
+}
+.original-text {
+  background: #eee6ff;
+  color: #211435;
+  border-radius: 16px 16px 16px 4px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  white-space: pre-wrap;
+}
+.original-text b {
+  font-size: 13px;
+  color: #573696;
 }

@@ -32,7 +32,9 @@ export function Insights({
   d,
   demo,
   changed,
+  openFriend,
 }: {
+  openFriend: (slot: number) => void;
   d: Data;
   demo: boolean;
   changed: (book: Yearbook | null) => void;
@@ -117,6 +119,27 @@ export function Insights({
                 {status.result.outputs.toLocaleString()} output tokens · ~$
                 {status.result.cost.toFixed(6)}
               </small>
+              {Object.values(status.result.yearbook?.friendships ?? {}).some(
+                (f) => !f.yourPersonality,
+              ) && (
+                <p>
+                  This saved yearbook uses the previous format. Generate again
+                  for expanded friendship reports.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 my-3">
+                {Object.keys(status.result.yearbook?.friendships ?? {})
+                  .slice(0, 5)
+                  .map((slot) => (
+                    <button
+                      className="soft"
+                      key={slot}
+                      onClick={() => openFriend(Number(slot))}
+                    >
+                      View {d.friends[Number(slot)].name} →
+                    </button>
+                  ))}
+              </div>
               <div>
                 <button disabled={busy} onClick={() => run("delete")}>
                   Delete AI results and cache
@@ -153,12 +176,13 @@ export function Insights({
         </>
       )}
       <p>
-        Each friend gets a separate analysis. Unchanged analyses are reused. The
-        final call combines your stats with friendship summaries. It does not
-        receive the original conversations. Look for moments in People and your
-        portrait in Activity. DM samples contain unredacted text, timestamps and
-        reactions. Fireworks may cache prompts for up to 24 hours. Only include
-        conversations you have permission to share.
+        Choose up to five friends. Uncheck one to swap in someone else.
+        Unchanged analyses are reused. The final call combines your stats with
+        friendship summaries. It does not receive the original conversations.
+        Look for moments in People and your portrait in Activity. DM samples
+        contain unredacted text, timestamps and reactions. Fireworks may cache
+        prompts for up to 24 hours. Only include conversations you have
+        permission to share.
       </p>
       <fieldset disabled={busy}>
         {friends.length > 0 &&
@@ -189,28 +213,27 @@ export function Insights({
           ))}
         {d.friends.length > 0 && (
           <details>
-            <summary>Friendship stories · {friends.length} selected</summary>
+            <summary>
+              Friendship stories · {friends.length} of 5 selected
+            </summary>
             <button
               type="button"
               className="soft"
               onClick={() => {
                 setPreview(undefined);
                 pick(
-                  friends.length === d.friends.length
-                    ? []
-                    : d.friends.map((_, i) => i),
+                  friends.length ? [] : d.friends.slice(0, 5).map((_, i) => i),
                 );
               }}
             >
-              {friends.length === d.friends.length
-                ? "Clear selection"
-                : "Select all"}
+              {friends.length ? "Clear selection" : "Select top five"}
             </button>
             {d.friends.map((f, i) => (
               <label key={i}>
                 <input
                   type="checkbox"
                   checked={friends.includes(i)}
+                  disabled={friends.length >= 5 && !friends.includes(i)}
                   onChange={(e) => {
                     setPreview(undefined);
                     pick(
@@ -258,8 +281,8 @@ export function Insights({
             {!preview.cached && (
               <p>
                 Review the requests below. The final prompt will replace pending
-                summaries with the newly generated titles, stories, dynamics and
-                roasts.
+                summaries with the new titles, stories, personality profiles,
+                dynamics and roasts.
               </p>
             )}
             {preview.requests.map(({ label, messages }) => (

@@ -24,7 +24,8 @@ for (const width of [390, 1280])
     await page.keyboard.press("Escape");
     await click("People");
     expect(reads).toBe(0);
-    await page.locator("article button").click();
+    await expect(page.getByText("Peak moment",{exact:true})).toHaveCount(0);
+    await page.locator(".moments button").first().click();
     await expect(page.locator(".thread small").first()).toBeVisible();
     expect(reads).toBe(1);
     await click("Close ×");
@@ -48,6 +49,12 @@ for (const width of [390, 1280])
     await expect(page.locator(".member .signals").first()).toBeVisible();
     await page.locator(".member").first().waitFor();
     await click("Settings");
+    await page.getByText(/Friendship stories/).click();
+    const options=page.locator(".insights details input");
+    await expect(options.nth(5)).toBeDisabled();
+    await options.first().uncheck();
+    await expect(options.nth(5)).toBeEnabled();
+    await options.first().check();
     await click("Preview locally");
     await expect(page.getByText(/Choose extra moments/)).toHaveCount(0);
     await expect(page.locator(".insights pre")).toHaveCount(6);
@@ -83,7 +90,9 @@ test("AI stays out of exports and appears on the selected friendship", async ({
           title: "The arc",
           story: "May was busy.",
           insideJoke: "Cereal counts as soup.",
-          sources: { insideJoke: { date: "01-02", focus: 0, line: 0 } },
+          yourPersonality:"Early riser",theirPersonality:"Night owl",dynamic:"You take turns.",
+          quote:"Friend",
+          sources: { insideJoke: { date: "01-02", focus: 0, line: 0 },quote:{date:"01-03",focus:0,line:1,mine:false} },
           roast: "Get some sleep.",
         },
       },
@@ -95,7 +104,15 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await expect(page.locator(".yearbook")).toContainText("Night courier");
   await page.getByRole("button", { name: "People", exact: true }).click();
   await expect(page.locator(".duo")).toContainText("May was busy.");
-  await expect(page.locator(".duo-moment")).toContainText("Cereal counts as soup.");
+  await expect(page.locator(".duo")).toContainText("Cereal counts as soup.");
+  await expect(page.locator(".duo-profiles")).toContainText("Early riser");
+  await expect(page.locator(".duo-moment")).toHaveCount(5);
+  await page.route("**/replays/ai-0-quote", route=>route.fulfill({json:[{mine:false,who:"Sam",text:"Breakfast is a lifestyle.",time:"08:00"}]}));
+  await expect(page.locator(".original-text")).toHaveCount(0);
+  await page.getByText("Show original").click();
+  await expect(page.locator(".original-text")).toContainText("Breakfast is a lifestyle.");
+  await page.getByText("Hide original").click();
+  await expect(page.locator(".original-text")).toHaveCount(0);
   await page.route("**/replays/ai-0-insideJoke", route=>route.fulfill({json:[{mine:true,who:"You",text:"Is cereal soup?",time:"08:00"}]}));
   await page.getByText("▶ Related exchange · 01-02").click();
   await expect(page.locator(".thread [data-focus=true]")).toContainText("Is cereal soup?");
