@@ -85,7 +85,7 @@ def replay(year, demo, sid, key, phone=False):
     if not phone and key.startswith("ai-"):
         from .fireworks import current
 
-        book = current(PRIVATE, year, demo, sid) or {}
+        book = current(PRIVATE, year, demo, sid, snap["data"]["friends"]) or {}
         for slot, story in book.get("friendships", {}).items():
             for kind, source in story.get("sources", {}).items():
                 if key != f"ai-{slot}-{kind}":
@@ -167,7 +167,7 @@ def create(demo=True, phone=False, pair=None):
             s = read(year, True)
         if s and not phone:
             s["data"]["yearbook"] = fireworks.current(
-                PRIVATE, year, demo, s["data"]["id"]
+                PRIVATE, year, demo, s["data"]["id"], s["data"]["friends"]
             )
         return dict(
             data=s["data"] if s else None, demo=demo, phone=phone, pairing=bool(pair)

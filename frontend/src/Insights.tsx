@@ -176,13 +176,13 @@ export function Insights({
         </>
       )}
       <p>
-        Choose up to five friends. Uncheck one to swap in someone else.
-        Unchanged analyses are reused. The final call combines your stats with
-        friendship summaries. It does not receive the original conversations.
-        Look for moments in People and your portrait in Activity. DM samples
-        contain unredacted text, timestamps and reactions. Fireworks may cache
-        prompts for up to 24 hours. Only include conversations you have
-        permission to share.
+        Choose up to five friends. Uncheck one to swap in someone else. Each
+        friend’s request includes their display name, even with conversations
+        off. The final call receives all selected names, friendship summaries
+        and your stats. Unchanged analyses are reused. Look for moments in
+        People and your portrait in Activity. DM samples contain unredacted
+        text, timestamps and reactions. Fireworks may cache prompts for up to 24
+        hours. Only include conversations you have permission to share.
       </p>
       <fieldset disabled={busy}>
         {friends.length > 0 &&
