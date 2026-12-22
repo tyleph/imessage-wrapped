@@ -21,7 +21,10 @@ def setup(tmp_path, monkeypatch):
     def fake(key, payload):
         calls.append(payload)
         fields = payload["response_format"]["json_schema"]["schema"]["properties"]
-        book = {field: "Fictional " + field for field in fields}
+        book = {
+            field: "Fictional " + field if spec["minLength"] else ""
+            for field, spec in fields.items()
+        }
         if "insideJoke" in fields:
             excerpts = json.loads(payload["messages"][1]["content"])["excerpts"]
             match = next(
@@ -30,7 +33,7 @@ def setup(tmp_path, monkeypatch):
             if match:
                 book["insideJokeEvidence"] = f"{match[0]}|cereal soup"
                 book["insideJoke"] = "Another round of the cereal soup debate."
-            book["unhingedEvidence"] = "this line never existed"
+            book["unhingedEvidence"] = "999999"
         return dict(inputs=1100, outputs=50, text=json.dumps(book))
 
     monkeypatch.setattr(fw, "complete", fake)
@@ -369,7 +372,7 @@ def test_matching_joined_evidence_and_multiple_picks():
 
 def test_roast_joins_two_complete_sentences():
     assert (
-        fw.annual_roast("you start every plan. More.", "then disappear!")
+        fw.sentence_pair("you start every plan. More.", "then disappear!")
         == "You start every plan. Then disappear!"
     )
 
@@ -654,3 +657,42 @@ def test_bad_portrait_falls_back_to_measured_facts():
     assert portrait["description"] == "You sent 70 messages across 12 active days."
     assert not portrait["roast"]
     assert "punchline" not in portrait
+
+
+def test_two_sentence_friendship_and_simple_highlight_citations():
+    windows = [
+        dict(focus=0, rows=[["a", "05-01 11:00", True, []]]),
+        dict(focus=0, rows=[["b", "05-03 12:00", False, []]]),
+    ]
+    payload, _, _ = fw.friendship_request(
+        dict(name="Sam"),
+        windows,
+        {"a": "Petition to elect a raccoon mayor", "b": "Cold pizza beats pancakes"},
+        fw.MAX_CONTENT_BYTES,
+    )
+    schema = payload["response_format"]["json_schema"]["schema"]
+    book = {
+        key: "" if not spec["minLength"] else "Test"
+        for key, spec in schema["properties"].items()
+    }
+    book.update(
+        story="May brought municipal politics into the chat.",
+        storyFollowUp="The only candidate was a raccoon.",
+        dynamic="You started a campaign.",
+        dynamicFollowUp="Sam brought breakfast.",
+        roast="Two debates in three days.",
+        roastFollowUp="Nobody thought to invite a moderator.",
+        unhingedEvidence="0",
+        unhinged="You nominated a raccoon mayor. The campaign practically writes itself.",
+        controversialEvidence="200",
+        controversial="Sam backed cold pizza over pancakes. Breakfast may never recover.",
+    )
+    result = fw.ground_moments(fw.parse_book(json.dumps(book), schema), payload)
+    assert set(result["sources"]) == {"unhinged", "controversial"}
+    for key in ("story", "dynamic", "roast"):
+        assert result[key] == book[key] + " " + book[key + "FollowUp"]
+        assert key + "FollowUp" not in result
+    assert result["unhinged"] == book["unhinged"]
+    assert result["controversial"] == book["controversial"]
+    book["unhingedEvidence"] = "200"
+    assert "unhinged" not in fw.ground_moments(book, payload)

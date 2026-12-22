@@ -32,10 +32,13 @@ FRIEND_SYSTEM = (
     + """
 Write a mini yearbook about this friendship. You means the viewer and contact means the person named in name. Names mentioned within texts may refer to anyone. Each excerpt is separate. Missing IDs within an excerpt indicate omitted messages. Never connect a setup to a reply across gaps or attribute a reaction to the author of the message.
 title: playful and specific, under 30 characters.
-story: two short sentences (30–45 words total) based on monthly patterns or topics explicitly discussed. Never assume plans happened. Without excerpts use statistics only, never speculate about topics. Overnight texts and monthly totals combine both speakers.
+Each narrative field gets ONE complete sentence. Its FollowUp field is the second sentence, a payoff that builds on the first. Aim for 15–22 words per sentence. Write like a friend who remembers the funniest detail. Skip generic compliments.
+story: open on a specific pattern, change across months or topic from the texts. storyFollowUp: land a witty callback to that detail. Never assume plans happened. Without excerpts use statistics only. Overnight texts and monthly totals combine both speakers.
 yourPersonality and theirPersonality: only a playful 2–4 word nickname for each speaker based on their own sent volume and median reply time. The app supplies the supporting statistics.
-dynamic: one sentence under 20 words. Contrast the two texting styles using measured habits or a concrete exchange. Roast: one playful sentence under 18 words. Avoid absolutes, diagnoses or repeating the storyline.
-With excerpts, choose zero to two distinct moments per category. Leave both fields empty for weak evidence. insideJoke needs a distinctive running bit on separate dates, not a greeting or routine. funniest needs setup and punchline together. unhinged needs a surprising tangent. controversial needs an explicit polarizing opinion or actual disagreement. Never turn ordinary plans into controversy. Use one sentence of 10–18 words per moment. Describe only what the cited exchange shows, using two distinctive words from the cited message without quotation marks. Omit numbers and quotes from descriptions. Do not reuse an event. No game questions."""
+dynamic: show how one person texts. dynamicFollowUp: contrast the other person's style using measured habits or a concrete reply.
+roast: set up an affectionate joke about the duo. roastFollowUp: deliver the punchline. Avoid absolutes, diagnoses and repeating the story.
+With excerpts, look for one strong moment in EACH category before looking for seconds. Leave unsupported picks empty. insideJoke needs a distinctive running bit on separate dates. funniest needs a setup and punchline together. unhinged can be an absurd tangent, dramatic overreaction or wild comparison. controversial can be a playful hot take or real disagreement, even about something trivial. Ordinary plans do not count.
+For each pick, copy the message ID into its Evidence field. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
 )
 OVERALL_FIELDS = dict(personality=40, description=190, roast=200, punchline=200)
 FRIEND_FIELDS = dict(
@@ -43,11 +46,11 @@ FRIEND_FIELDS = dict(
     story=490,
     yourPersonality=48,
     theirPersonality=48,
-    dynamic=260,
-    roast=225,
+    dynamic=420,
+    roast=420,
 )
 CATEGORIES = ("insideJoke", "funniest", "unhinged", "controversial")
-MOMENTS = {key + suffix: 210 for key in CATEGORIES for suffix in ("", "2")}
+MOMENTS = {key + suffix: 340 for key in CATEGORIES for suffix in ("", "2")}
 budget_lock = threading.Lock()
 
 
@@ -409,8 +412,8 @@ def friendship_request(stats, windows, texts, limit):
         content["excerpts"] = []
         content["format"] = (
             "Each row is [ID, month-day and time, author, text, reactions]. "
-            "Evidence must be ID|exact phrase from that row's text, with at least "
-            "two distinctive words. For inside jokes cite the recurring phrase. "
+            "Evidence is the ID alone. Only for insideJoke and insideJoke2 use "
+            "ID|exact recurring phrase with two distinctive words. "
             "Never cite reactions or infer who reacted."
         )
     remaining = limit - len(serialize(content).encode())
@@ -446,10 +449,15 @@ def friendship_request(stats, windows, texts, limit):
                 409, "Not enough space for each friend. Choose fewer friends."
             )
         content["excerpts"] = excerpts
-    fields = dict(FRIEND_FIELDS)
+    fields = {}
+    for key, length in FRIEND_FIELDS.items():
+        if key in ("story", "dynamic", "roast"):
+            fields[key] = fields[key + "FollowUp"] = length // 2 - 2
+        else:
+            fields[key] = length
     if excerpts:
         for k, n in MOMENTS.items():
-            fields[k + "Evidence"] = 100
+            fields[k + "Evidence"] = 100 if k.startswith("insideJoke") else 8
             fields[k] = n
     payload = request(FRIEND_SYSTEM, content, fields)
     size = len(payload["messages"][1]["content"].encode())
@@ -508,13 +516,20 @@ def profile(nickname, sent, reply):
 def ground_moments(book, payload):
     content = json.loads(payload["messages"][1]["content"])
     name = content.get("name", "Them")
+    for key in ("story", "dynamic", "roast"):
+        if key + "FollowUp" not in book:
+            continue
+        limit = FRIEND_FIELDS[key] // 2 - 2
+        first = narration(book[key], limit)
+        second = narration(book.pop(key + "FollowUp"), limit)
+        book[key] = sentence_pair(first, second) if first and second else first
     if "youSent" in content:
         sent = content["youSent"]
-        for key in ("story", "dynamic", "roast"):
-            book[key] = narration(book[key], FRIEND_FIELDS[key])
         if not book["story"]:
             book["story"] = (
-                f"You exchanged {content['exchanged']:,} messages with {name}."
+                f"You exchanged {content['exchanged']:,} messages with {name}. "
+                f"You wrote {sent:,} of them and {name} sent the other "
+                f"{content['exchanged'] - sent:,}."
             )
         for key in ("yourPersonality", "theirPersonality"):
             label = book[key]
@@ -542,7 +557,7 @@ def ground_moments(book, payload):
     for kind in MOMENTS:
         evidence = book.pop(kind + "Evidence").strip()
         detail = narration(book.pop(kind), MOMENTS[kind])
-        citation = re.fullmatch(r"#?([0-9]{1,8})\s*\|(.+)", evidence)
+        citation = re.fullmatch(r"#?([0-9]{1,8})(?:\s*\|(.+))?", evidence)
         if not detail or not citation:
             continue
         n = int(citation[1])
@@ -552,7 +567,9 @@ def ground_moments(book, payload):
         date, clock = stamp.split()
         # Never reassign a bad ID to a plausible match elsewhere. Accept a
         # redundant speaker prefix only if it agrees with the source author.
-        phrase = re.split(r"\s+#?\d+\s*\|", citation[2], maxsplit=1)[0].strip()
+        if kind.startswith("insideJoke") and not citation[2]:
+            continue
+        phrase = re.split(r"\s+#?\d+\s*\|", citation[2] or text, maxsplit=1)[0].strip()
         speaker = "You" if author == "you" else name
         if normalized(phrase) not in text:
             phrase = re.sub(rf"^{re.escape(speaker)}:? +", "", phrase, flags=re.I)
@@ -613,7 +630,7 @@ def plan_friends(jobs, texts, cache):
     return {slot: planned[slot] for slot in jobs}
 
 
-def annual_roast(setup, punchline):
+def sentence_pair(setup, punchline):
     def sentence(text):
         first = re.split(r"(?<=[.?!])\s+", text, maxsplit=1)[0]
         first = first[:1].upper() + first[1:]
@@ -639,7 +656,7 @@ def finish_portrait(portrait, totals):
         )
     punchline = portrait.pop("punchline")
     if portrait["roast"] and punchline:
-        portrait["roast"] = annual_roast(portrait["roast"], punchline)
+        portrait["roast"] = sentence_pair(portrait["roast"], punchline)
     else:
         portrait["roast"] = ""
     return portrait

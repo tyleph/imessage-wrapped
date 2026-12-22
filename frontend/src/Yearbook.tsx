@@ -125,6 +125,9 @@ export function Friendship({
             );
           })}
       </div>
+      {story.sources && Object.keys(story.sources).length === 0 && (
+        <p>No highlights could be verified against the sampled messages.</p>
+      )}
       {story.yourPersonality && !story.sources && (
         <p>
           Include conversations in Home → AI Yearbook for personalized moments.
