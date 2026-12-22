@@ -10,6 +10,7 @@ type Result = {
 };
 type Status = {
   configured: boolean;
+  sponsor?: string;
   spent: number;
   runLimit: number;
   hasCache: boolean;
@@ -41,6 +42,11 @@ export function Insights({
 }) {
   const path = "years/" + d.year + "/" + d.id + "/ai";
   const [status, setStatus] = useState<Status>(),
+    [balance, setBalance] = useState<{
+      spent: number;
+      limit: number;
+      reserve: number;
+    }>(),
     [preview, setPreview] = useState<Preview>(),
     [includeDMs, include] = useState(true),
     [friends, pick] = useState<number[]>(() =>
@@ -55,10 +61,20 @@ export function Insights({
   useEffect(() => {
     load().catch((e) => error(e.message));
   }, [path]);
-  async function run(action: "preview" | "generate" | "delete" | "check") {
+  async function run(
+    action: "preview" | "generate" | "delete" | "check" | "balance",
+  ) {
     wait(true);
     error("");
     try {
+      if (action === "balance")
+        setBalance(
+          await api<{ spent: number; limit: number; reserve: number }>(
+            path + "/balance",
+            "POST",
+            "{}",
+          ),
+        );
       if (action === "preview")
         setPreview(
           await api<Preview>(
@@ -68,6 +84,7 @@ export function Insights({
           ),
         );
       if (action === "generate" && preview) {
+        setBalance(undefined);
         setPreview(undefined);
         const result = await api<Result>(
           path + "/generate",
@@ -147,8 +164,35 @@ export function Insights({
               </div>
             </article>
           )}
+          {status.sponsor && (
+            <article>
+              <h3>Sponsored yearbook</h3>
+              <p>
+                Approved prompts and results pass through{" "}
+                <b>{status.sponsor}</b>. Its operator can read them. Only send
+                conversations you trust this sponsor to handle.
+              </p>
+              <p>
+                Your invite has $0.10 total across devices and years. Each call
+                needs about $0.01372 available before it starts.
+              </p>
+              <button
+                className="soft"
+                disabled={busy}
+                onClick={() => run("balance")}
+              >
+                Check invite balance
+              </button>
+              {balance && (
+                <p>
+                  ${Math.max(0, balance.limit - balance.spent).toFixed(5)}{" "}
+                  available · ${balance.spent.toFixed(5)} used or reserved
+                </p>
+              )}
+            </article>
+          )}
           <p>
-            Used or reserved{" "}
+            Local usage including reservations{" "}
             <b>
               ${status.spent.toFixed(5)} of ${status.limit}
             </b>{" "}
@@ -166,8 +210,10 @@ export function Insights({
           )}
           {!status.configured && (
             <p>
-              Run <code>.venv/bin/python setup_fireworks.py</code> in the
-              project folder.{" "}
+              With an invite run <code>.venv/bin/python setup_invite.py</code>.
+              For your own key run{" "}
+              <code>.venv/bin/python setup_fireworks.py</code> in the project
+              folder.{" "}
               <button className="soft" onClick={() => run("check")}>
                 Check key
               </button>
@@ -317,7 +363,9 @@ export function Insights({
             >
               {preview.cached
                 ? "Use saved result · free"
-                : "Send to Fireworks & generate"}
+                : status?.sponsor
+                  ? "Send via sponsor & generate"
+                  : "Send to Fireworks & generate"}
             </button>
             <button className="soft" onClick={() => setPreview(undefined)}>
               Cancel

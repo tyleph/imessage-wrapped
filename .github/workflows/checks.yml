@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci && node --test test.mjs
+        working-directory: proxy
       - run: npm ci && npm test && npm run build && npm run e2e
         working-directory: frontend
         env:

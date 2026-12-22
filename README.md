@@ -70,6 +70,10 @@ On an older personal snapshot, choose **Settings → Refresh Wrapped** on the Ma
 
 ## Optional Fireworks insights
 
+**Have a sponsor invite?** Run `.venv/bin/python setup_invite.py` from the project root. Only accept a sponsor you trust with your messages. Your approved prompts and results pass through their Worker. Check your shared $0.10 lifetime invite balance in Settings. [Sponsor setup and invite management](proxy/README.md).
+
+**Using your own key**
+
 On the Mac, run `.venv/bin/python setup_fireworks.py` in Terminal. Paste your own Fireworks key into the hidden prompt. This saves it as plaintext in the owner-only, Git-ignored file `private/fireworks.key`. Anyone with access to your user account may read it. Remove the file to disconnect and revoke the key in Fireworks if exposed. A server environment variable named `FIREWORKS_API_KEY` is also supported when the file is absent. Never put a key in frontend code or Git.
 
 In **Settings → My AI yearbook**, choose up to five friends from People. Your top five are checked initially. Uncheck one to swap in another. If the app asks for a refresh, use **Refresh Wrapped** first. To upgrade an older yearbook, generate again. No need to delete previous results. Turn off **Include conversations with selected friends** for statistics only.
