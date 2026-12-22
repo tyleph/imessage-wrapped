@@ -144,7 +144,7 @@ export function stories(d: Data) {
       focus: h.focus,
     });
   }
-  if (d.yearbook)
+  if (d.yearbook?.roast)
     add("✦ AI · The annual roast", "Shots fired.", d.yearbook.roast, {
       ai: true,
     });

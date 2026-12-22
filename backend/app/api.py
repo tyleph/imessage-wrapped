@@ -83,7 +83,7 @@ def replay(year, demo, sid, key):
         raise HTTPException(409, "Snapshot changed. Reload the recap.")
     refs = snap["refs"].get(key)
     if key.startswith("ai-"):
-        from .fireworks import current
+        from .fireworks import REPLAY_RADIUS, current
 
         book = current(PRIVATE, year, demo, sid, snap["data"]["friends"]) or {}
         for slot, story in book.get("friendships", {}).items():
@@ -95,7 +95,9 @@ def replay(year, demo, sid, key):
                 name = snap["data"]["friends"][int(slot)]["name"]
                 refs = [
                     [guid, "You" if mine else name, stamp, mine]
-                    for guid, stamp, mine, _ in rows[max(0, focus - 4) : focus + 5]
+                    for guid, stamp, mine, _ in rows[
+                        max(0, focus - REPLAY_RADIUS) : focus + REPLAY_RADIUS + 1
+                    ]
                 ]
     if not refs:
         raise HTTPException(404, "Unknown moment.")
@@ -142,9 +144,7 @@ def create(demo=True):
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
-        if demo and (
-            not s or s.get("version") != 6 or "vocabulary" not in s["data"]
-        ):
+        if demo and (not s or s.get("version") != 6 or "vocabulary" not in s["data"]):
             refresh(year, True)
             s = read(year, True)
         if s:

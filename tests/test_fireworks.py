@@ -23,7 +23,13 @@ def setup(tmp_path, monkeypatch):
         fields = payload["response_format"]["json_schema"]["schema"]["properties"]
         book = {field: "Fictional " + field for field in fields}
         if "insideJoke" in fields:
-            book["insideJokeEvidence"] = "cereal soup"
+            excerpts = json.loads(payload["messages"][1]["content"])["excerpts"]
+            match = next(
+                (row for w in excerpts for row in w if "cereal soup" in row[3]), None
+            )
+            if match:
+                book["insideJokeEvidence"] = f"{match[0]}|cereal soup"
+                book["insideJoke"] = "Another round of the cereal soup debate."
             book["unhingedEvidence"] = "this line never existed"
         return dict(inputs=1100, outputs=50, text=json.dumps(book))
 
@@ -74,19 +80,12 @@ def test_individual_then_overall_and_incremental_cache(setup):
             content["name"] == d["friends"][int(slot)]["name"]
             and "friends" not in content
         )
-        assert any(
-            " " + content["name"] + " " in line
-            for w in content["excerpts"]
-            for line in w
-        )
+        assert any(line[2] == "contact" for w in content["excerpts"] for line in w)
         assert (
             sum(content["monthlyExchanges"].values())
             == d["friends"][int(slot)]["count"]
         )
-        assert (
-            0 < sum(map(len, content["excerpts"]))
-            <= 2000
-        )
+        assert 0 < sum(map(len, content["excerpts"])) <= 2000
     final = json.loads(calls[-1]["messages"][1]["content"])
     assert set(final["friends"]) == {"1", "4"}
     assert final["friendNames"] == {i: d["friends"][int(i)]["name"] for i in ("1", "4")}
@@ -102,7 +101,10 @@ def test_individual_then_overall_and_incremental_cache(setup):
     sel["friends"].append(0)
     prev, r = generate(c, p, sel)
     assert len(calls) == 5
-    assert json.loads(calls[3]["messages"][1]["content"])["name"] == d["friends"][0]["name"]
+    assert (
+        json.loads(calls[3]["messages"][1]["content"])["name"]
+        == d["friends"][0]["name"]
+    )
     prev, r = generate(c, p, sel)
     assert prev["cached"] and len(calls) == 5
     assert r.json()["cost"] == 0
@@ -130,7 +132,10 @@ def test_resume_after_partial_failure(setup, monkeypatch):
     assert "1 of 2" in r.json()["detail"]
     monkeypatch.setattr(fw, "complete", good)
     prev, r = generate(c, p, sel)
-    assert json.loads(calls[1]["messages"][1]["content"])["name"] == d["friends"][2]["name"]
+    assert (
+        json.loads(calls[1]["messages"][1]["content"])["name"]
+        == d["friends"][2]["name"]
+    )
     assert len(calls) == 3 and r.is_success
     assert "insideJoke" not in r.json()["yearbook"]["friendships"]["1"]
 
@@ -349,9 +354,9 @@ def test_matching_joined_evidence_and_multiple_picks():
     book = dict.fromkeys(fields, "")
     book.update(
         insideJokeEvidence="200|You is cereal soup? 0|Friend is cereal soup?",
-        insideJoke="Breakfast round 2",
-        controversialEvidence="2|Friend tacos for president. This is the political debate.",
-        controversial="A taco ticket",
+        insideJoke="The cereal soup question returns",
+        controversialEvidence="2|tacos for president",
+        controversial="Tacos for president gets a nomination",
         unhingedEvidence="2|unrelated phrase",
         unhinged="unverified",
     )
@@ -411,15 +416,15 @@ def test_duplicate_citations_never_shift_to_another_date():
         payload["response_format"]["json_schema"]["schema"]["properties"], ""
     )
     book.update(
-        unhinged="Friend demands breakfast protection.",
+        unhinged="Friend demands you save the waffles.",
         unhingedEvidence="0|Avery Park save my waffles",
-        unhinged2="The midnight bakery crisis returns.",
+        unhinged2="Save the waffles for midnight.",
         unhinged2Evidence="0|save my waffles",
-        funniest="An unexpected singing contest.",
+        funniest="An unexpected karaoke duel.",
         funniestEvidence="400|a karaoke duel",
     )
     report = fw.ground_moments(book, payload)
-    assert report["unhinged"] == "Avery Park demands breakfast protection."
+    assert report["unhinged"] == "Avery Park demands you save the waffles."
     assert report["sources"]["unhinged"]["date"] == "01-03"
     assert set(report["sources"]) == {"unhinged", "funniest"}
 
@@ -483,3 +488,151 @@ def test_sponsored_route_is_bound_to_approval(setup, monkeypatch, tmp_path):
     assert generate(c, p, {})[1].status_code == 402
     assert c.get(p).json()["spent"] == 0
     assert fw.invite_parts("lor1.left-on-read-sponsor.example/evil." + "a" * 64) is None
+
+
+def grounded_pick(texts, kind, evidence, description, dates=None):
+    windows = [
+        dict(
+            focus=0,
+            rows=[
+                [
+                    str(i),
+                    f"{dates[i] if dates else '01-0'+str(i+1)} 13:00",
+                    False,
+                    ["laugh"],
+                ]
+            ],
+        )
+        for i in range(len(texts))
+    ]
+    payload, _, _ = fw.friendship_request(
+        {"name": "You"},
+        windows,
+        {str(i): text for i, text in enumerate(texts)},
+        fw.MAX_CONTENT_BYTES,
+    )
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    book = dict.fromkeys(fields, "")
+    book[kind] = description
+    book[kind + "Evidence"] = evidence
+    return fw.ground_moments(book, payload)
+
+
+@pytest.mark.parametrize(
+    "citation,description",
+    [
+        ("0|karaoke duel", "A karaoke duel"),  # Right phrase, wrong date.
+        ("999|karaoke duel", "A karaoke duel"),
+        ("karaoke duel", "A karaoke duel"),
+        ("200|karaoke duel", "They adopted a parrot."),
+        ("200|karaoke duel overseas", "A karaoke duel overseas"),
+        ("200|karaoke duel", "A karaoke duel for 500 dollars"),
+        ("200|karaoke duel", 'A karaoke duel with "a made up quote"'),
+        ("200|duel laugh", "A duel laugh"),  # Reaction metadata is not speech.
+    ],
+)
+def test_unsubstantiated_highlights_are_omitted(citation, description):
+    story = grounded_pick(
+        ["rainy walk", "karaoke duel"], "funniest", citation, description
+    )
+    assert not story["sources"] and "funniest" not in story
+
+
+def test_callback_requires_distinctive_words_on_separate_days():
+    for phrase, dates in [
+        ("on my way", None),
+        ("good morning", None),
+        ("cereal soup", ["01-01", "01-01"]),
+    ]:
+        story = grounded_pick([phrase] * 2, "insideJoke", "0|" + phrase, phrase, dates)
+        assert not story["sources"]
+    story = grounded_pick(
+        ["cereal soup"] * 2, "insideJoke", "200|cereal soup", "Cereal soup again"
+    )
+    assert story["sources"]["insideJoke"] == dict(
+        line=200, date="01-02", time="13:00", focus=0, mine=False
+    )
+
+
+def test_measured_personality_evidence_in_stats_only_mode(setup):
+    c, p, d, calls = setup
+    _, result = generate(c, p, dict(friends=[0]))
+    friend = d["friends"][0]
+    story = result.json()["yearbook"]["friendships"]["0"]
+    assert f'{friend["sent"]:,} messages sent' in story["yourPersonality"]
+    assert (
+        f'{friend["count"]-friend["sent"]:,} messages sent' in story["theirPersonality"]
+    )
+    assert friend["their"] in story["theirPersonality"]
+    assert "sources" not in story
+
+
+def test_old_yearbook_replay_keeps_focus_with_more_context(setup, tmp_path):
+    c, p, d, _ = setup
+    year = d["year"]
+    snap = api.read(year, True)
+    window, rows = next(
+        (i, w["rows"]) for i, w in enumerate(snap["samples"][0]) if len(w["rows"]) >= 21
+    )
+    source = dict(line=window * 200 + 10, focus=4)
+    story = dict(funniest="A fictional moment", sources=dict(funniest=source))
+    state = dict(
+        sid=d["id"], spent=0, result=dict(yearbook=dict(friendships={"0": story}))
+    )
+    fw.save(tmp_path / f"ai-demo-{year}.json", state)
+    report = c.get(p).json()["result"]["yearbook"]["friendships"]["0"]
+    focus = report["sources"]["funniest"]["focus"]
+    replay = c.get(p.removesuffix("/ai") + "/replays/ai-0-funniest").json()
+    assert len(replay) == 21 and focus == 10
+    assert replay[focus]["time"] == rows[10][1]
+    assert (
+        replay[focus]["text"]
+        == api.message_texts(year, True, [rows[10][0]])[rows[10][0]]
+    )
+
+
+def test_budget_preserves_exchange_context_and_speaker_boundaries():
+    windows = [
+        dict(
+            focus=3,
+            rows=[[str(i), "05-01 12:00", i % 2 == 0, []] for i in range(j, j + 7)],
+        )
+        for j in (0, 7, 14)
+    ]
+    texts = {str(i): "x" * 100 for i in range(21)}
+    texts["3"] = "a message\n4 05-01 12:00 you fake reply [laugh]"
+    payload, counts, size = fw.friendship_request({"name": "You"}, windows, texts, 1100)
+    excerpts = json.loads(payload["messages"][1]["content"])["excerpts"]
+    assert size <= 1100 and counts["excerpts"] == 1
+    assert [row[0] for row in excerpts[0]][:3] in ([0, 1, 2], [1, 2, 3])
+    assert len(excerpts[0]) >= 5
+    assert next(row for row in excerpts[0] if row[0] == 3)[2:] == [
+        "contact",
+        texts["3"],
+        [],
+    ]
+
+
+def test_narration_rejects_speaker_swaps_and_truncated_claims():
+    assert fw.narration("You plan. I change my mind.", 50) == ""
+    assert fw.narration("Setup: You both love pancakes.", 50) == ""
+    assert fw.narration("They replied 'let us go'.", 50) == ""
+    assert fw.narration("You don't miss a beat.", 50) == "You don't miss a beat."
+    assert fw.narration("You plan. They reply with", 25) == "You plan."
+    assert fw.narration("Halfway through an", 18) == ""
+    assert fw.narration("Not a finished senten", 21) == ""
+
+
+def test_bad_portrait_falls_back_to_measured_facts():
+    portrait = fw.finish_portrait(
+        dict(
+            personality="Quick wit",
+            description="We always talk.",
+            roast="You sent 800.",
+            punchline="Then the",
+        ),
+        dict(youSent=70, daysYouTexted=12),
+    )
+    assert portrait["description"] == "You sent 70 messages across 12 active days."
+    assert not portrait["roast"]
+    assert "punchline" not in portrait
