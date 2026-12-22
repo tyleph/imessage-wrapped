@@ -71,12 +71,17 @@ for (const width of [390, 1280])
     await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toHaveCount(0);
     let result = null;
     const sent = [];
+    let failOnce = true;
     await page.route("**/ai", async route => {
       const res = await route.fetch();
       const json = await res.json();
       await route.fulfill({response:res, json:{...json, configured:true, result}});
     });
     await page.route("**/ai/generate", async route => {
+      if (failOnce) {
+        failOnce = false;
+        return route.fulfill({status:502,json:{detail:"Fictional provider failure"}});
+      }
       sent.push(route.request().postDataJSON());
       result = {inputs:10, outputs:2, cost:0.001, yearbook:{roast:"Fictional result",friendships:{}}};
       await route.fulfill({json:result});
@@ -98,6 +103,10 @@ for (const width of [390, 1280])
     await expect(page.getByText(/Preview locally|View prompt|new calls/)).toHaveCount(0);
     expect(sent).toHaveLength(0);
     await click("Generate AI Yearbook");
+    await expect(page.getByRole("alert")).toContainText("Fictional provider failure");
+    await expect(page.getByRole("alert")).toBeInViewport();
+    await click("Generate AI Yearbook");
+    await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByText("Fictional result")).toBeVisible();
     await expect(page.getByRole("button", {name:"View AI Yearbook"})).toBeVisible();
     expect(sent).toHaveLength(1);

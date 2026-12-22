@@ -163,9 +163,10 @@ def friendship_prose(key, value):
     """Keep independent sentences and playful labels, without inventing dialogue."""
     value = complete_prose(value.strip(), FRIEND_FIELDS[key])
     kept = []
+    alternate_voice = []
     for part in re.split(r"(?<=[.!?])\s+", value):
         part = re.sub(r"^(?:setup|punchline|roast|story):\s*", "", part, flags=re.I)
-        if not part or narrator_drift(part):
+        if not part:
             continue
         if key in PROFILE_FIELDS and metric_prose(part):
             continue
@@ -175,8 +176,13 @@ def friendship_prose(key, value):
             re.I,
         ):
             continue
-        kept.append(part)
-    return " ".join(kept)
+        # Perspective is a style preference. Never erase an entire section
+        # because every sentence uses a first-person pronoun.
+        if narrator_drift(part):
+            alternate_voice.append(part)
+        else:
+            kept.append(part)
+    return " ".join(kept or alternate_voice)
 
 
 def missing_sections(book, conversations):
@@ -187,26 +193,6 @@ def missing_sections(book, conversations):
     ):
         missing.append("story")
     return missing
-
-
-def section_problem(key, raw):
-    """Diagnostic labels only. Never log generated prose or message text."""
-    field = {
-        "yourPersonality": "your profile",
-        "theirPersonality": "friend profile",
-    }.get(key, key)
-    value = raw[key]
-    if key == "story" and normalized(value) == normalized(raw["title"]):
-        reason = "repeated title"
-    elif not complete_prose(value, FRIEND_FIELDS[key]):
-        reason = "unfinished text"
-    elif key in PROFILE_FIELDS and metric_prose(value):
-        reason = "texting statistics"
-    elif narrator_drift(value):
-        reason = "speaker perspective"
-    else:
-        reason = "no usable prose"
-    return f"{field} ({reason})"
 
 
 def clean_friendship(story, name):
@@ -1064,18 +1050,15 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             analyses = {}
             for slot, (source, payload, counts, hold) in plan.items():
                 if payload:
-                    raw = call(payload, hold)
-                    book = ground_moments(raw.copy(), payload)
-                    missing = missing_sections(book, bool(counts["excerpts"]))
-                    if missing:
-                        problems = ", ".join(section_problem(k, raw) for k in missing)
-                        detail = f"Friendship report incomplete after text checks: {problems}. Completed reports saved. Regenerate to retry."
-                        state["lastFailure"] = detail
-                        save(path, state)
-                        raise HTTPException(502, detail)
-                    state["analyses"][source] = dict(book=book, counts=counts)
+                    book = ground_moments(call(payload, hold), payload)
+                    # A local prose check must not stop the other friends or
+                    # discard the yearbook. Only complete reports are reusable.
+                    if not missing_sections(book, bool(counts["excerpts"])):
+                        state["analyses"][source] = dict(book=book, counts=counts)
                     save(path, state)
-                analyses[slot] = state["analyses"][source]["book"]
+                    analyses[slot] = book
+                else:
+                    analyses[slot] = state["analyses"][source]["book"]
             final = overall_request(totals, analyses)
             identity = fingerprint(final)
             portraits = state.setdefault("portraits", {})

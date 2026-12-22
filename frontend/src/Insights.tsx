@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   api,
   generateYearbook,
@@ -42,6 +42,10 @@ export function Insights({
     [balance, setBalance] = useState<InviteBalance>(),
     [busy, setBusy] = useState(false),
     [err, setError] = useState("");
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (err) alert.current?.scrollIntoView({ block: "nearest" });
+  }, [err]);
   async function load() {
     setStatus(await api<YearbookStatus>(path));
   }
@@ -237,7 +241,15 @@ export function Insights({
             : "Saving each friendship as it finishes. This can take a few minutes."}
         </p>
       )}
-      {err && <p role="alert">{err}</p>}
+      {err && (
+        <p
+          ref={alert}
+          role="alert"
+          className="rounded-xl bg-red-950 p-3 text-red-100"
+        >
+          {err}
+        </p>
+      )}
     </section>
   );
 }

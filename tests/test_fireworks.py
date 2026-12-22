@@ -870,10 +870,39 @@ def test_profile_scenes_do_not_cross_gaps_or_speakers():
     assert not fw.profile_scenes([[a, b]])
 
 
+def test_first_person_prose_does_not_abort_generation(setup, monkeypatch):
+    c, p, d, calls = setup
+    original = fw.complete
+    prose = {
+        "yourPersonality": "We get a campaign manager whenever you open the group chat.",
+        "theirPersonality": "Our resident pollster wants to count the raccoon vote.",
+        "dynamic": "We have a candidate and a campaign team.",
+        "roast": "Our election is now in the paws of the electorate.",
+    }
+
+    def first_person(key, payload):
+        result = original(key, payload)
+        if len(calls) == 2:
+            result["text"] = json.dumps(dict(json.loads(result["text"]), **prose))
+        return result
+
+    monkeypatch.setattr(fw, "complete", first_person)
+    sel = dict(friends=[0, 1, 2], conversations=True)
+    _, response = generate(c, p, sel)
+    assert response.is_success and len(calls) == 4
+    friends = response.json()["yearbook"]["friendships"]
+    assert len(friends) == 3
+    assert all(friends["1"][k] == v for k, v in prose.items())
+    prepared, retry = generate(c, p, sel)
+    assert prepared["cached"] and retry.is_success and len(calls) == 4
+
+
 @pytest.mark.parametrize(
     "failed_key", ["story", "roast", "yourPersonality", "theirPersonality", "dynamic"]
 )
-def test_incomplete_friend_is_not_cached_or_substituted(setup, monkeypatch, failed_key):
+def test_incomplete_friend_does_not_block_others_or_get_cached(
+    setup, monkeypatch, failed_key
+):
     c, p, d, calls = setup
     original = fw.complete
 
@@ -882,26 +911,23 @@ def test_incomplete_friend_is_not_cached_or_substituted(setup, monkeypatch, fail
         if len(calls) == 2:
             book = json.loads(result["text"])
             book[failed_key] = (
-                book["title"] if failed_key == "story" else "I was there."
+                book["title"] if failed_key == "story" else "Left unfinished with"
             )
             result["text"] = json.dumps(book)
         return result
 
     monkeypatch.setattr(fw, "complete", partial)
-    sel = dict(friends=[0, 1], conversations=True)
-    _, failed = generate(c, p, sel)
-    assert failed.status_code == 502
-    assert "incomplete after text checks" in failed.json()["detail"]
-    reason = "repeated title" if failed_key == "story" else "speaker perspective"
-    assert reason in failed.json()["detail"]
-    assert len(calls) == 2
+    sel = dict(friends=[0, 1, 2], conversations=True)
+    _, response = generate(c, p, sel)
+    assert response.is_success and len(calls) == 4
+    friends = response.json()["yearbook"]["friendships"]
+    assert len(friends) == 3 and not friends["1"][failed_key]
+    assert not fw.missing_sections(friends["2"], True)
     state = json.loads(next(api.PRIVATE.glob("ai-demo-*.json")).read_text())
-    assert len(state["analyses"]) == 1 and "result" not in state
-    assert state["lastFailure"] == failed.json()["detail"]
-    assert "I was there" not in str(state)
+    assert len(state["analyses"]) == 2 and "lastFailure" not in state
     _, retry = generate(c, p, sel)
-    assert retry.is_success and len(calls) == 4
-    assert calls[1] == calls[2]
+    assert retry.is_success and len(calls) == 6
+    assert calls[1] == calls[4]
     for report in retry.json()["yearbook"]["friendships"].values():
         assert not fw.missing_sections(report, True)
 
