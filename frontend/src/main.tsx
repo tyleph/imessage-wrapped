@@ -1,9 +1,8 @@
 import { Insights } from "./Insights";
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   api,
-  num,
   pages,
   type Info,
   type Page,
@@ -11,6 +10,9 @@ import {
   type Card,
 } from "./api";
 import "./style.css";
+import "./reveals.css";
+import { Home } from "./Home";
+import { Activity } from "./Activity";
 import { Explore } from "./Explore";
 import { Story } from "./Story";
 import { Modal, Replay, Share } from "./Media";
@@ -40,20 +42,20 @@ function Icon({ i }: { i: number }) {
 }
 const current = new Date().getFullYear();
 function App() {
-  const [year, Y] = useState(current),
-    [info, I] = useState<Info>(),
-    [err, E] = useState(""),
-    [busy, B] = useState(false),
-    [page, P] = useState<Page>("Home"),
-    [index, X] = useState(0),
-    [story, S] = useState(false),
-    [card, C] = useState<Card>(),
-    [clip, R] = useState<{ key: string; name: string; focus?: number }>();
+  const [year, setYear] = useState(current),
+    [info, setInfo] = useState<Info>(),
+    [err, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [page, setPage] = useState<Page>("Home"),
+    [index, setIndex] = useState(0),
+    [story, setStory] = useState(false),
+    [card, setCard] = useState<Card>(),
+    [clip, setClip] = useState<{ key: string; name: string; focus?: number }>();
   async function sync(method = "GET") {
-    B(true);
-    E("");
+    setBusy(true);
+    setError("");
     try {
-      let path = "years/" + year;
+      const path = "years/" + year;
       if (method === "POST") await api(path + "/refresh", "POST");
       if (
         method === "DELETE" &&
@@ -64,30 +66,30 @@ function App() {
         )
       )
         await api(path, "DELETE");
-      I(await api<Info>(path));
+      setInfo(await api<Info>(path));
     } catch (e) {
-      E((e as Error).message);
+      setError((e as Error).message);
     } finally {
-      B(false);
+      setBusy(false);
     }
   }
   useEffect(() => {
-    I(undefined);
+    setInfo(undefined);
     sync();
   }, [year]);
   function go(p: Page, i = 0) {
-    P(p);
-    X(i);
+    setPage(p);
+    setIndex(i);
     window.scrollTo(0, 0);
   }
   const d = info?.data;
-  const actions = d
+  const actions: Actions | null = d
     ? {
         d,
         go,
-        share: C,
+        share: setCard,
         replay: (key: string, name: string, focus?: number) =>
-          R({ key, name, focus }),
+          setClip({ key, name, focus }),
       }
     : null;
   const insights = info && d && (
@@ -96,7 +98,7 @@ function App() {
       openSettings={() => go("Settings")}
       openFriend={(slot) => go("People", slot)}
       changed={(yearbook) =>
-        I((prev) =>
+        setInfo((prev) =>
           prev?.data?.id === d.id
             ? { ...prev, data: { ...prev.data, yearbook } }
             : prev,
@@ -132,7 +134,7 @@ function App() {
               value={year}
               onChange={(e) => {
                 go("Home");
-                Y(Number(e.target.value));
+                setYear(Number(e.target.value));
               }}
             >
               {Array.from({ length: current - 2006 }, (_, i) => (
@@ -179,33 +181,33 @@ function App() {
             </p>
           </section>
         )}
-        {d && actions && page !== "Settings" && (
-          <>
-            {page === "Home" ? (
-              <Home key={d.id} {...actions} play={() => S(true)}>
-                {insights}
-              </Home>
-            ) : (
-              <Explore {...actions} page={page} index={index} />
-            )}
-          </>
+        {actions && page === "Home" && (
+          <Home key={actions.d.id} {...actions} play={() => setStory(true)}>
+            {insights}
+          </Home>
+        )}
+        {actions && page === "Activity" && (
+          <Activity key={actions.d.id} {...actions} />
+        )}
+        {actions && (page === "People" || page === "Groups") && (
+          <Explore {...actions} page={page} index={index} />
         )}
         {d && actions && (
           <>
             {story && (
               <Story
                 {...actions}
-                exit={() => S(false)}
+                exit={() => setStory(false)}
                 blocked={!!card || !!clip}
               />
             )}
             {card && (
-              <Modal close={() => C(undefined)}>
+              <Modal close={() => setCard(undefined)}>
                 <Share card={card} year={year} />
               </Modal>
             )}
             {clip && (
-              <Modal close={() => R(undefined)}>
+              <Modal close={() => setClip(undefined)}>
                 <Replay d={d} clip={clip} />
               </Modal>
             )}
@@ -214,118 +216,6 @@ function App() {
         {page === "Settings" && insights}
       </main>
     </div>
-  );
-}
-function Home({
-  d,
-  go,
-  play,
-  share,
-  children,
-}: Actions & { play: () => void; children: React.ReactNode }) {
-  const [expanded, setExpanded] = useState<boolean>();
-  return (
-    <>
-      <div className="hero">
-        <div className="art" aria-hidden="true">
-          <div className="rings">
-            {Array.from({ length: 18 }, (_, i) => (
-              <i key={i} style={{ transform: "rotate(" + i * 8 + "deg)" }} />
-            ))}
-          </div>
-          <div className="chat">•••</div>
-          <div className="heart">♥</div>
-          <strong>✦</strong>
-        </div>
-        <div className="relative">
-          <div className="kicker">iMESSAGE　 /　 {d.year}</div>
-          <h1>
-            Your year
-            <br />
-            in <em>texts.</em>
-          </h1>
-          <p>{num(d.count)} messages. One wild scroll.</p>
-          <div className="flex flex-wrap gap-3">
-            <button className="primary" onClick={play}>
-              ▶　Play Wrapped
-            </button>
-            <button
-              className="primary yearbook-toggle"
-              aria-expanded={!!expanded}
-              aria-controls="home-yearbook"
-              onClick={() => setExpanded(!expanded)}
-            >
-              <span aria-hidden="true">✦ </span>
-              {d.yearbook ? "View AI Yearbook" : "AI Yearbook"}
-            </button>
-          </div>
-        </div>
-      </div>
-      <div id="home-yearbook" hidden={!expanded}>
-        {expanded !== undefined && children}
-      </div>
-      <div className="heading">
-        <h2>At a glance</h2>
-        <small>{d.coverage}</small>
-      </div>
-      <div className="grid3">
-        {[
-          ["Sent", num(d.sent)],
-          ["Received", num(d.count - d.sent)],
-          [
-            d.firstReply ? "First reply" : "Median reply",
-            d.firstReply ?? d.reply,
-          ],
-        ].map(([k, v], i) => (
-          <button className="stat" key={k} onClick={() => go("Activity")}>
-            <small>
-              {k} <span>↗</span>
-            </small>
-            <b>{v}</b>
-          </button>
-        ))}
-      </div>
-      <div className="heading">
-        <h2>Your inner circle</h2>
-        <button onClick={() => go("People")}>All people →</button>
-      </div>
-      <section>
-        {d.friends.slice(0, 5).map((f, i) => (
-          <button className="row" key={i} onClick={() => go("People", i)}>
-            <small>0{i + 1}</small>
-            <Avatar name={f.name} i={i} />
-            <b>{f.name}</b>
-            <small>{num(f.count)} texts　›</small>
-          </button>
-        ))}
-      </section>
-      <button
-        className="soft mt-4"
-        onClick={() =>
-          share({
-            title: d.title,
-            value: num(d.count),
-            caption: "messages · " + d.days + " active days",
-          })
-        }
-      >
-        Share my recap ↗
-      </button>
-    </>
-  );
-}
-export function Avatar({ name, i }: { name: string; i: number }) {
-  return (
-    <i
-      className="avatar"
-      style={{
-        background: ["#c6f678", "#aba0fe", "#ffa4cb", "#95dbea", "#ffbe74"][
-          i % 5
-        ],
-      }}
-    >
-      {Array.from(name)[0]}
-    </i>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

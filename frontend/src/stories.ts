@@ -1,10 +1,18 @@
 import { num, type Data, type Card } from "./api";
 export type Slide = Card & {
+  visual?: "split" | "months" | "emoji";
   ai?: boolean;
   quiz?: string[];
   clip?: string;
   focus?: number;
 };
+// All three rankings arrive in descending order. A tie has no single right answer.
+function quizChoices(ranking: [string, number][]) {
+  if (ranking.length < 2 || ranking[0][1] === ranking[1][1]) return;
+  const choices = ranking.slice(0, 4).map(([label]) => label);
+  if (new Set(choices).size === choices.length) return choices;
+}
+
 export function stories(d: Data) {
   const slides: Slide[] = [];
   const add = (
@@ -13,21 +21,24 @@ export function stories(d: Data) {
     caption: string,
     extra: Partial<Slide> = {},
   ) => slides.push({ title, value, caption, ...extra });
-  add(
-    "We need to talk.",
-    num(d.count),
-    "messages exchanged this year. Actually, you’ve talked plenty.",
-  );
+  add("We need to talk.", num(d.count), "messages exchanged this year.", {
+    visual: "split",
+  });
   add("Outgoing energy", num(d.sent), "texts sent across " + d.days + " days.");
   const months = [...d.months]
     .filter((m) => m.count)
     .sort((a, b) => b.count - a.count);
   if (months.length)
     add(
-      "Your busiest month?",
+      months[0].count === months[1]?.count
+        ? "A peak month"
+        : "Your busiest month?",
       months[0].name,
       num(months[0].count) + " messages. A full calendar.",
-      { quiz: months.slice(0, 4).map((m) => m.name) },
+      {
+        visual: "months",
+        quiz: quizChoices(months.map((m) => [m.name, m.count])),
+      },
     );
   if (d.day)
     add(
@@ -45,10 +56,15 @@ export function stories(d: Data) {
   if (d.friends.length) {
     const first = d.friends[0];
     add(
-      "Who got the most texts back and forth?",
+      first.count === d.friends[1]?.count
+        ? "One of your busiest chats"
+        : "Who got the most texts back and forth?",
       first.name,
       num(first.count) + " messages between you two.",
-      { quiz: d.friends.slice(0, 4).map((f) => f.name), name: first.name },
+      {
+        quiz: quizChoices(d.friends.map((f) => [f.name, f.count])),
+        name: first.name,
+      },
     );
     for (const [index, arc] of Object.entries(
       d.yearbook?.friendships ?? {},
@@ -110,10 +126,12 @@ export function stories(d: Data) {
   add("After midnight", num(d.late), "messages sent before 5 AM.");
   if (d.emoji.length)
     add(
-      "Your favorite emoji?",
+      d.emoji[0][1] === d.emoji[1]?.[1]
+        ? "A favorite emoji"
+        : "Your favorite emoji?",
       d.emoji[0][0],
       num(d.emoji[0][1]) + " appearances in your sent messages.",
-      { quiz: d.emoji.slice(0, 4).map((p) => p[0]) },
+      { visual: "emoji", quiz: quizChoices(d.emoji) },
     );
   if (d.group)
     add(
@@ -151,16 +169,17 @@ export function stories(d: Data) {
   add(
     "That’s your " + d.year,
     num(d.count),
-    "messages. The rest is in Explore.",
+    "messages across " +
+      num(d.days) +
+      (d.days === 1 ? " active day." : " active days."),
   );
   return slides.map((s, i) => ({
     ...s,
-    quiz:
-      s.quiz && s.quiz.length > 1 && new Set(s.quiz).size === s.quiz.length
-        ? [
-            ...s.quiz.slice(i % s.quiz.length),
-            ...s.quiz.slice(0, i % s.quiz.length),
-          ]
-        : undefined,
+    quiz: s.quiz
+      ? [
+          ...s.quiz.slice(i % s.quiz.length),
+          ...s.quiz.slice(0, i % s.quiz.length),
+        ]
+      : undefined,
   }));
 }

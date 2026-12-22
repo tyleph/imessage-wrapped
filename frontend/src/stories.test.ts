@@ -58,3 +58,33 @@ test("AI copy uses selected friends only and is marked private", () => {
   ]);
   expect(privateSlides[0].title).toContain("Maya");
 });
+test("tied rankings still reveal data without scoring an ambiguous quiz", () => {
+  const slides = stories({
+    year: 2026,
+    count: 20,
+    sent: 10,
+    days: 5,
+    late: 1,
+    doubles: 2,
+    hour: [],
+    groups: [],
+    friends: [
+      { name: "Sam", count: 10, streak: 1 },
+      { name: "Maya", count: 10, streak: 2 },
+    ],
+    months: [
+      { name: "Jan", count: 10 },
+      { name: "Feb", count: 10 },
+    ],
+    emoji: [
+      ["🌟", 5],
+      ["🎧", 5],
+    ],
+  } as unknown as Data);
+  expect(slides.filter((s) => s.quiz)).toHaveLength(0);
+  expect(slides.filter((s) => s.visual).map((s) => s.visual)).toEqual([
+    "split",
+    "months",
+    "emoji",
+  ]);
+});
