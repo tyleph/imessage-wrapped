@@ -44,6 +44,10 @@ def test_reel():
         seen = set()
         for clip in chat_data["moments"]:
             rows = result["refs"][clip["id"]]
+            if clip["kind"] in ("Reaction frenzy", "Emoji overload"):
+                assert 0 <= clip["focus"] < len(rows)
+                assert len({r[3] for r in rows}) == 2
+                continue
             assert 0 <= clip["focus"] < len(rows) <= 9
             assert all(row[0] not in seen for row in rows)
             seen.update(row[0] for row in rows)
@@ -91,4 +95,19 @@ def test_reel_reserves_first_slots_for_records():
     ]
     assert all(
         m["kind"] not in ("Back from the dead", "Left on read") for m in data["moments"]
+    )
+
+
+def test_dm_records_replace_comedy_club():
+    source = sample(2026)
+    dm = next(iter(source[3].values()))
+    for m in dm:
+        source[5][m.guid] = ["laugh"]
+        m.text += " 😂"
+    data = build(2026, source)["data"]
+    kinds = {h["kind"] for friend in data["friends"] for h in friend["moments"]}
+    assert {"Reaction frenzy", "Emoji overload"} <= kinds
+    assert "Comedy club" not in kinds
+    assert any(
+        h["kind"] == "Comedy club" for group in data["groups"] for h in group["moments"]
     )

@@ -11,14 +11,20 @@ type Result = {
 type Status = {
   configured: boolean;
   spent: number;
-  reserve: number;
+  runLimit: number;
+  hasCache: boolean;
   limit: number;
   result: Result | null;
 };
 type Preview = {
   approval: string;
-  samples: Record<string, { excerpts: number; messages: number }>;
-  messages: { role: string; content: string }[];
+  samples: Record<
+    string,
+    { excerpts: number; messages: number; cached: boolean }
+  >;
+  reserve: number;
+  blocked: boolean;
+  requests: { label: string; messages: { role: string; content: string }[] }[];
   cached: boolean;
 };
 
@@ -35,14 +41,12 @@ export function Insights({
   const [status, setStatus] = useState<Status>(),
     [preview, setPreview] = useState<Preview>(),
     [includeDMs, include] = useState(true),
-    [selected, select] = useState<string[]>([]),
     [friends, pick] = useState<number[]>(() =>
       d.friends.slice(0, 5).map((_, i) => i),
     ),
     [busy, wait] = useState(false),
     [err, error] = useState("");
-  const conversations =
-    !!d.conversationSamples && includeDMs && friends.length > 0;
+  const conversations = !!d.sampleLimit && includeDMs && friends.length > 0;
   async function load() {
     setStatus(await api<Status>(path));
   }
@@ -58,7 +62,7 @@ export function Insights({
           await api<Preview>(
             path + "/preview",
             "POST",
-            JSON.stringify({ clips: selected, friends, conversations }),
+            JSON.stringify({ friends, conversations }),
           ),
         );
       if (action === "generate" && preview) {
@@ -67,7 +71,6 @@ export function Insights({
           path + "/generate",
           "POST",
           JSON.stringify({
-            clips: selected,
             approval: preview.approval,
             friends,
             confirmed: true,
@@ -92,7 +95,7 @@ export function Insights({
       wait(false);
     }
   }
-  const blocked = status && status.spent + status.reserve > status.limit;
+  const blocked = preview?.blocked;
   return (
     <section className="insights">
       <small>OPTIONAL　 /　 FIREWORKS AI</small>
@@ -116,7 +119,7 @@ export function Insights({
               </small>
               <div>
                 <button disabled={busy} onClick={() => run("delete")}>
-                  Delete AI results
+                  Delete AI results and cache
                 </button>
               </div>
             </article>
@@ -126,10 +129,18 @@ export function Insights({
             <b>
               ${status.spent.toFixed(5)} of ${status.limit}
             </b>{" "}
-            for {d.year}. Up to ${status.reserve.toFixed(5)} reserved per
-            request at published rates. Unconfirmed requests keep their
-            reservation.
+            for {d.year}. Each run is capped at ${status.runLimit} in estimated
+            costs. Unconfirmed requests keep their reservation.
           </p>
+          {status.hasCache && !status.result && (
+            <button
+              className="soft"
+              disabled={busy}
+              onClick={() => run("delete")}
+            >
+              Clear saved analyses
+            </button>
+          )}
           {!status.configured && (
             <p>
               Run <code>.venv/bin/python setup_fireworks.py</code> in the
@@ -142,16 +153,16 @@ export function Insights({
         </>
       )}
       <p>
-        Generate your texting personality, a roast and stories for selected
-        friends. Find them in Wrapped, Activity and People. A new generation
-        replaces the previous set. Friend slots are numbered. Conversation
-        samples include unredacted text, timestamps and reactions. Extra moments
-        can also include chat and sender names. Fireworks may cache prompts for
-        up to 24 hours. Only include conversations you have permission to share.
+        Each friend gets a separate analysis. Unchanged analyses are reused. The
+        final call combines your stats with friendship summaries. It does not
+        receive the original conversations. Look for moments in People and your
+        portrait in Activity. DM samples contain unredacted text, timestamps and
+        reactions. Fireworks may cache prompts for up to 24 hours. Only include
+        conversations you have permission to share.
       </p>
       <fieldset disabled={busy}>
         {friends.length > 0 &&
-          (d.conversationSamples ? (
+          (d.sampleLimit ? (
             <>
               <label>
                 <input
@@ -166,14 +177,14 @@ export function Insights({
               </label>
               <p>
                 {conversations
-                  ? "Up to 1,000 messages across 12 DM excerpts per friend. Long messages are shortened. Preview the exact text locally before sending."
-                  : "Only statistics for friends. Extra moments below still include text."}
+                  ? "Up to 2,000 texts per friend, including the full year for shorter chats when space allows. Long messages may be shortened."
+                  : "Only statistics for friends. Text-based moments are off."}
               </p>
             </>
           ) : (
             <p>
-              Refresh Wrapped in Settings to sample conversations. This snapshot
-              supports friend statistics only.
+              Refresh Wrapped in Settings for 2,000-message samples and new DM
+              highlights. This snapshot supports friend statistics only.
             </p>
           ))}
         {d.friends.length > 0 && (
@@ -220,57 +231,59 @@ export function Insights({
             )}
           </details>
         )}
-        <details>
-          <summary>Choose extra moments · {selected.length} selected</summary>
-          {d.moments?.map((m) => (
-            <label key={m.id}>
-              <input
-                type="checkbox"
-                checked={selected.includes(m.id)}
-                onChange={(e) => {
-                  setPreview(undefined);
-                  select(
-                    e.target.checked
-                      ? [...selected, m.id]
-                      : selected.filter((k) => k !== m.id),
-                  );
-                }}
-              />{" "}
-              {m.kind} · {m.chat} · {m.date}
-            </label>
-          ))}
-          {!d.moments?.length && <p>No highlights in this snapshot.</p>}
-        </details>
         {!preview ? (
           <button className="soft" onClick={() => run("preview")}>
             Preview locally
           </button>
         ) : (
           <>
-            {conversations && (
-              <>
-                <h3>Conversation samples</h3>
-                <ul>
-                  {Object.entries(preview.samples).map(([slot, counts]) => (
-                    <li key={slot}>
-                      {d.friends[Number(slot)].name} · slot {slot} ·{" "}
-                      {counts.messages
-                        ? counts.excerpts +
-                          " excerpts · " +
-                          counts.messages +
-                          " messages"
-                        : "No additional text available"}
-                    </li>
-                  ))}
-                </ul>
-              </>
+            <h3>
+              {preview.requests.length} new calls · up to $
+              {preview.reserve.toFixed(5)}
+            </h3>
+            <ul>
+              {Object.entries(preview.samples).map(([slot, counts]) => (
+                <li key={slot}>
+                  <b>{d.friends[Number(slot)].name}</b> ·{" "}
+                  {counts.cached ? "Saved" : "New"} ·{" "}
+                  {counts.messages
+                    ? counts.messages.toLocaleString() +
+                      " messages in " +
+                      counts.excerpts +
+                      " excerpts"
+                    : "Stats only"}
+                </li>
+              ))}
+            </ul>
+            {!preview.cached && (
+              <p>
+                Review the requests below. The final prompt will replace pending
+                summaries with the newly generated titles, stories, dynamics and
+                roasts.
+              </p>
             )}
-            <h3>Review the exact prompt</h3>
-            <pre>
-              {preview.messages
-                .map((m) => m.role.toUpperCase() + "\n" + m.content)
-                .join("\n\n")}
-            </pre>
+            {preview.requests.map(({ label, messages }) => (
+              <details key={label}>
+                <summary>
+                  {label.startsWith("Friend ")
+                    ? d.friends[Number(label.slice(7))].name
+                    : label}{" "}
+                  · View prompt
+                </summary>
+                <pre>
+                  {messages
+                    .map(
+                      (m) =>
+                        m.role.toUpperCase() +
+                        "\n" +
+                        (m.role === "user"
+                          ? JSON.stringify(JSON.parse(m.content), null, 2)
+                          : m.content),
+                    )
+                    .join("\n\n")}
+                </pre>
+              </details>
+            ))}
             {blocked && !preview.cached && (
               <p>There isn’t enough budget left for another request.</p>
             )}
@@ -291,7 +304,8 @@ export function Insights({
       </fieldset>
       {busy && (
         <p role="status">
-          Working… Longer recaps can take a couple of minutes.
+          Working… Completed analyses are saved as we go. Large selections can
+          take a few minutes.
         </p>
       )}
       {err && <p role="alert">{err}</p>}

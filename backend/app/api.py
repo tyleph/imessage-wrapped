@@ -77,13 +77,28 @@ def message_texts(year, demo, ids):
     return texts
 
 
-def replay(year, demo, sid, key):
+def replay(year, demo, sid, key, phone=False):
     snap = read(year, demo)
     if not snap or snap["data"]["id"] != sid:
         raise HTTPException(409, "Snapshot changed. Reload the recap.")
-    if key not in snap["refs"]:
+    refs = snap["refs"].get(key)
+    if not phone and key.startswith("ai-"):
+        from .fireworks import current
+
+        book = current(PRIVATE, year, demo, sid) or {}
+        for slot, story in book.get("friendships", {}).items():
+            for kind, source in story.get("sources", {}).items():
+                if key != f"ai-{slot}-{kind}":
+                    continue
+                window, focus = divmod(source["line"], 200)
+                rows = snap["samples"][int(slot)][window]["rows"]
+                name = snap["data"]["friends"][int(slot)]["name"]
+                refs = [
+                    [guid, "You" if mine else name, stamp, mine]
+                    for guid, stamp, mine, _ in rows[max(0, focus - 4) : focus + 5]
+                ]
+    if not refs:
         raise HTTPException(404, "Unknown moment.")
-    refs = snap["refs"][key]
     texts = message_texts(year, demo, [x[0] for x in refs])
     return [
         dict(
@@ -147,7 +162,7 @@ def create(demo=True, phone=False, pair=None):
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
-        if demo and not phone and (not s or s.get("version") != 5):
+        if demo and not phone and (not s or s.get("version") != 6):
             refresh(year, True)
             s = read(year, True)
         if s and not phone:
@@ -162,7 +177,7 @@ def create(demo=True, phone=False, pair=None):
 
         from . import fireworks
 
-        fireworks.install(app, demo, lambda: PRIVATE, read, replay, lock, message_texts)
+        fireworks.install(app, demo, lambda: PRIVATE, read, lock, message_texts)
 
         @app.post("/api/years/{year}/refresh")
         def update(year: int):
@@ -179,7 +194,7 @@ def create(demo=True, phone=False, pair=None):
 
     @app.get("/api/years/{year}/{sid}/replays/{key}")
     def messages(year: int, sid: str, key: str):
-        return replay(year, demo, sid, key)
+        return replay(year, demo, sid, key, phone)
 
     app.mount(
         "/", StaticFiles(directory=ROOT / "frontend/dist", html=True, check_dir=False)

@@ -56,6 +56,20 @@ def build(year, source):
             )
             result.append(item)
             candidates.append((score, item))
+        if not group:
+            records = [
+                dict(
+                    id=clip(window),
+                    focus=focus,
+                    kind=kind,
+                    reason=f"{count:,} {unit} in a 10-minute window",
+                    date=window[focus].dt.strftime("%b %d · %I:%M %p"),
+                    chat=name,
+                )
+                for kind, count, unit, window, focus in peak_periods(v, rx)
+                if kind in ("Emoji overload", "Reaction frenzy")
+            ]
+            result = records + result
         return evidence, result
 
     samples = []
@@ -231,6 +245,7 @@ def build(year, source):
         sent=len(mine),
         friends=friends,
         conversationSamples=True,
+        sampleLimit=2000,
         groups=groups,
         months=months,
         days=len(days),
@@ -250,4 +265,4 @@ def build(year, source):
         direct=sum(map(len, d.values())),
         group=sum(map(len, g.values())),
     )
-    return dict(version=5, data=data, refs=refs, samples=samples)
+    return dict(version=6, data=data, refs=refs, samples=samples)

@@ -190,7 +190,12 @@ export function Explore({
         <h2>{item.name}</h2>
         <p>{num(item.count)} messages exchanged</p>
         {people && d.yearbook?.friendships[index] && (
-          <Friendship friend={f} story={d.yearbook.friendships[index]} />
+          <Friendship
+            slot={index}
+            replay={replay}
+            friend={f}
+            story={d.yearbook.friendships[index]}
+          />
         )}
         {people ? (
           <>
