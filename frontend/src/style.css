@@ -636,17 +636,6 @@ canvas {
 .thread [data-focus="true"] small {
   color: var(--green);
 }
-.insights pre {
-  max-height: 45vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: #101014;
-  border-radius: 14px;
-  padding: 16px;
-  font-size: 13px;
-  margin: 16px 0;
-}
 .insights label,
 .insights summary {
   display: block;

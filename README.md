@@ -36,6 +36,6 @@ The app reads Messages without changing it and saves private snapshots in `priva
 
 Run `.venv/bin/python setup_fireworks.py` for your own key or `.venv/bin/python setup_invite.py` for a [sponsor invite](proxy/README.md). Your key is stored in plaintext in `private/fireworks.key`.
 
-On **Home → AI Yearbook**, select up to five friends and choose **Preview locally**. Review the estimated cost and get permission before sending. Fireworks receives names and statistics, plus up to 2,000 unredacted messages per friend if conversations are enabled. Sponsored requests and results also pass through the sponsor’s server.
+On **Home → AI Yearbook**, select up to five friends and choose **Generate AI Yearbook**. This sends the request immediately, so get permission first. Fireworks receives names and statistics, plus up to 2,000 unredacted messages per friend if conversations are enabled. Sponsored requests and results also pass through the sponsor’s server.
 
 Choose **View AI Yearbook** on Home to revisit results or regenerate. Manage setup, sponsor balance and saved data in **Settings → My AI yearbook**.

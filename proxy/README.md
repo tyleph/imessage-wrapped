@@ -8,7 +8,7 @@ Friends only need the usual Mac setup and one invite code. They do not install W
 .venv/bin/python setup_invite.py
 ```
 
-Paste the code in Terminal. Confirm the displayed workers.dev hostname with your sponsor before trusting it. Open Settings → My AI yearbook → Check invite balance. The check sends the invite, no conversation data. Use Preview locally to review the selected names, stats and any unredacted texts before sending. In sponsored mode the Worker operator and Fireworks can access prompts and outputs. The Worker stores spending totals and does not intentionally log or store conversations. For direct mode remove `private/sponsor.invite` and use your own Fireworks key.
+Paste the code in Terminal. Confirm the displayed workers.dev hostname with your sponsor before trusting it. Open Settings → My AI yearbook → Check invite balance. The check sends the invite, no conversation data. On Home, check the selected friends and conversation setting before clicking Generate AI Yearbook. This sends the request immediately. In sponsored mode the Worker operator and Fireworks can access prompts and outputs. The Worker stores spending totals and does not intentionally log or store conversations. For direct mode remove `private/sponsor.invite` and use your own Fireworks key.
 
 ## Host
 

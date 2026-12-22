@@ -53,7 +53,19 @@ for (const width of [390, 1280])
     await expect(page.locator(".member .signals").first()).toBeVisible();
     await page.locator(".member").first().waitFor();
     await click("Settings");
-    await expect(page.getByRole("button", { name: "Preview locally" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toHaveCount(0);
+    let result = null;
+    const sent = [];
+    await page.route("**/ai", async route => {
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({response:res, json:{...json, configured:true, result}});
+    });
+    await page.route("**/ai/generate", async route => {
+      sent.push(route.request().postDataJSON());
+      result = {inputs:10, outputs:2, cost:0.001, yearbook:{roast:"Fictional result",friendships:{}}};
+      await route.fulfill({json:result});
+    });
     await click("Home");
     await click("AI Yearbook");
     await page.getByText(/Friendship stories/).click();
@@ -66,18 +78,18 @@ for (const width of [390, 1280])
     await click("AI Yearbook");
     await expect(options.first()).not.toBeChecked();
     await options.first().check();
-    await click("Preview locally");
-    await expect(page.getByText(/Choose extra moments/)).toHaveCount(0);
-    await expect(page.locator(".insights pre")).toHaveCount(6);
-    await expect(page.locator(".insights pre").first()).toContainText('"excerpts"');
-    await expect(page.locator(".insights pre").last()).not.toContainText('"excerpts"');
-    await expect(page.locator(".insights li")).toHaveCount(5);
-    await page.getByLabel("Include conversations with selected friends").uncheck();
+    if (width === 390)
+      await page.getByLabel("Include conversations with selected friends").uncheck();
+    await expect(page.getByText(/Preview locally|View prompt|new calls/)).toHaveCount(0);
+    expect(sent).toHaveLength(0);
+    await click("Generate AI Yearbook");
+    await expect(page.getByText("Fictional result")).toBeVisible();
+    await expect(page.getByRole("button", {name:"View AI Yearbook"})).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].confirmed).toBe(true);
+    expect(sent[0].conversations).toBe(width !== 390);
+    expect(sent[0].friends.sort()).toEqual([0,1,2,3,4]);
     await expect(page.locator(".insights pre")).toHaveCount(0);
-    await click("Preview locally");
-    await expect(page.locator(".insights pre").last()).toContainText('"friends"');
-    await expect(page.locator(".insights pre").first()).not.toContainText('"excerpts"');
-    await click("Cancel");
     await click("Settings");
     // The next viewport uses this same demo snapshot and its replay IDs.
     const refreshed = page.waitForResponse(
@@ -123,10 +135,10 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await page.goto("/");
   await page.getByRole("button", {name:"View AI Yearbook"}).click();
   await expect(page.locator(".insights")).toContainText("Midnight again.");
-  await expect(page.getByRole("button", { name: "Preview locally" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toHaveCount(0);
   await expect(page.getByText("Delete AI results and cache")).toHaveCount(0);
   await page.getByText("Regenerate", {exact:true}).click();
-  await expect(page.getByRole("button", { name: "Preview locally" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toBeVisible();
   await page.getByText("Back to results").click();
   expect(posts).toEqual([]);
   await page.getByRole("button", {name:"Settings",exact:true}).click();

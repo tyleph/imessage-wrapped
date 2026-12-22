@@ -1,4 +1,4 @@
-"""Mac-only, preview-bound Fireworks requests. No transcript or prompt logging."""
+"""Mac-only, selection-bound Fireworks requests. No transcript or prompt logging."""
 
 from calendar import month_abbr
 import hashlib
@@ -549,7 +549,7 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
     def context(year, sid):
         snap = read(year, demo)
         if not snap or snap["data"]["id"] != sid:
-            raise HTTPException(409, "Snapshot changed. Reload and preview again.")
+            raise HTTPException(409, "Snapshot changed. Reload and try again.")
         path = store() / f'ai-{"demo" if demo else "local"}-{year}.json'
         state = json.loads(path.read_text()) if path.exists() else dict(spent=0)
         return snap, path, state
@@ -613,9 +613,11 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
         cached = all(known.values()) and fingerprint(final) in state.get(
             "portraits", {}
         )
+        # One call per uncached friend plus one overall call. A complete cache hit is free.
         reserve = 0 if cached else RESERVE + sum(item[3] for item in plan.values())
-        digest = fingerprint([plan, final, cached, invite_parts(credential(store()))])
-        return path, state, content, plan, final, cached, reserve, digest
+        key = credential(store())
+        digest = fingerprint([plan, final, cached, invite_parts(key)])
+        return path, state, content, plan, key, cached, reserve, digest
 
     prefix = "/api/years/{year}/{sid}/ai"
 
@@ -657,34 +659,19 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                 502, "Could not verify invite. Check the sponsor or code."
             ) from None
 
-    @app.post(prefix + "/preview")
-    def preview(year: int, sid: str, selection: Selection):
+    @app.post(prefix + "/prepare")
+    def prepare_generation(year: int, sid: str, selection: Selection):
         import secrets
 
+        # Bind the click to the current data and destination. Prompts stay on the Mac
+        # until generation sends them to the provider, never to the browser.
         with snapshot_lock:
-            _, state, _, plan, final, cached, reserve, digest = prepare(
-                year, sid, selection
-            )
+            _, _, _, _, key, cached, _, digest = prepare(year, sid, selection)
             ticket = secrets.token_urlsafe()
             tickets.clear()
             tickets[ticket] = (sid, digest, time.monotonic() + 600)
             return dict(
-                approval=ticket,
-                samples={slot: counts for slot, (_, _, counts, _) in plan.items()},
-                requests=[
-                    dict(label="Friend " + slot, messages=payload["messages"])
-                    for slot, (_, payload, _, _) in plan.items()
-                    if payload
-                ]
-                + (
-                    []
-                    if cached
-                    else [dict(label="Overall personality", messages=final["messages"])]
-                ),
-                cached=cached,
-                reserve=reserve / 1e8,
-                blocked=reserve > 0
-                and state["spent"] + reserve > annual_limit(store(), demo),
+                approval=ticket, cached=cached, sponsor=(invite_parts(key) or (None,))[0]
             )
 
     @app.post(prefix + "/generate")
@@ -693,7 +680,7 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
             raise HTTPException(409, "An AI request is in progress.")
         try:
             with snapshot_lock:
-                path, state, totals, plan, _, cached, reserve, digest = prepare(
+                path, state, totals, plan, key, cached, reserve, digest = prepare(
                     year, sid, approval
                 )
                 ticket = tickets.pop(approval.approval, None)
@@ -704,9 +691,8 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                     or time.monotonic() > ticket[2]
                 ):
                     raise HTTPException(
-                        409, "Preview expired or content changed. Review it again."
+                        409, "Request expired or content changed. Try again."
                     )
-                key = credential(store()) if not cached else None
                 if not cached and not key:
                     raise HTTPException(503, "Run setup_fireworks.py on the Mac first.")
                 if reserve > LIMIT or (
@@ -754,7 +740,7 @@ def install(app, demo, store, read, snapshot_lock, message_texts):
                         saved = sum(
                             source in state["analyses"] for source, *_ in plan.values()
                         )
-                        exc.detail = f"Fireworks rate limit reached. {saved} of {len(plan)} friendship analyses saved. Wait a minute, then preview again to resume."
+                        exc.detail = f"Fireworks rate limit reached. {saved} of {len(plan)} friendship analyses saved. Wait a minute, then try again to resume."
                     state["lastFailure"] = exc.detail
                     save(path, state)
                     raise

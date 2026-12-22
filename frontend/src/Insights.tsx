@@ -4,29 +4,20 @@ import { api, type Data, type Yearbook } from "./api";
 type Result = {
   text?: string;
   yearbook?: Yearbook;
-  inputs: number;
-  outputs: number;
-  cost: number;
 };
 type Status = {
   configured: boolean;
-  sponsor?: string;
+  sponsor: string | null;
   spent: number;
   runLimit: number;
   hasCache: boolean;
   limit: number;
   result: Result | null;
 };
-type Preview = {
+type Preparation = {
   approval: string;
-  samples: Record<
-    string,
-    { excerpts: number; messages: number; cached: boolean }
-  >;
-  reserve: number;
-  blocked: boolean;
-  requests: { label: string; messages: { role: string; content: string }[] }[];
   cached: boolean;
+  sponsor: string | null;
 };
 
 export function Insights({
@@ -52,7 +43,6 @@ export function Insights({
       limit: number;
       reserve: number;
     }>(),
-    [preview, setPreview] = useState<Preview>(),
     [includeDMs, include] = useState(true),
     [friends, pick] = useState<number[]>(() =>
       d.friends.slice(0, 5).map((_, i) => i),
@@ -66,9 +56,7 @@ export function Insights({
   useEffect(() => {
     load().catch((e) => error(e.message));
   }, [path]);
-  async function run(
-    action: "preview" | "generate" | "delete" | "check" | "balance",
-  ) {
+  async function run(action: "generate" | "delete" | "check" | "balance") {
     wait(true);
     error("");
     try {
@@ -80,25 +68,28 @@ export function Insights({
             "{}",
           ),
         );
-      if (action === "preview")
-        setPreview(
-          await api<Preview>(
-            path + "/preview",
-            "POST",
-            JSON.stringify({ friends, conversations }),
-          ),
+      if (action === "generate" && status) {
+        const selection = { friends, conversations };
+        const prepared = await api<Preparation>(
+          path + "/prepare",
+          "POST",
+          JSON.stringify(selection),
         );
-      if (action === "generate" && preview) {
-        setBalance(undefined);
-        setPreview(undefined);
+        if (prepared.sponsor !== status.sponsor)
+          throw Error(
+            "Your AI provider changed. Check the updated details and try again.",
+          );
+        if (!prepared.cached && !status.configured)
+          throw Error(
+            "Set up AI in Settings before generating a new yearbook.",
+          );
         const result = await api<Result>(
           path + "/generate",
           "POST",
           JSON.stringify({
-            approval: preview.approval,
-            friends,
+            approval: prepared.approval,
+            ...selection,
             confirmed: true,
-            conversations,
           }),
         );
         setEditing(false);
@@ -107,7 +98,6 @@ export function Insights({
       if (action === "delete") {
         await api(path, "DELETE");
         changed(null);
-        setPreview(undefined);
       }
     } catch (e) {
       error((e as Error).message);
@@ -121,7 +111,7 @@ export function Insights({
     }
   }
   const form = !settings && status && (!status.result || editing);
-  const blocked = preview?.blocked;
+
   return (
     <section className="insights">
       <small>OPTIONAL　 /　 FIREWORKS AI</small>
@@ -138,11 +128,6 @@ export function Insights({
               <p className="whitespace-pre-wrap wrap-anywhere">
                 {status.result.yearbook?.roast ?? status.result.text}
               </p>
-              <small>
-                {status.result.inputs.toLocaleString()} input ·{" "}
-                {status.result.outputs.toLocaleString()} output tokens · ~$
-                {status.result.cost.toFixed(6)}
-              </small>
               {Object.values(status.result.yearbook?.friendships ?? {}).some(
                 (f) => !f.yourPersonality,
               ) && (
@@ -177,9 +162,9 @@ export function Insights({
             <article>
               <h3>Sponsored yearbook</h3>
               <p>
-                Approved prompts and results pass through{" "}
-                <b>{status.sponsor}</b>. Its operator can read them. Only send
-                conversations you trust this sponsor to handle.
+                Your requests and results pass through <b>{status.sponsor}</b>.
+                Its operator can read them. Only send conversations you trust
+                this sponsor to handle.
               </p>
               {settings && (
                 <>
@@ -250,7 +235,6 @@ export function Insights({
               className="soft"
               disabled={busy}
               onClick={() => {
-                setPreview(undefined);
                 setEditing(false);
               }}
             >
@@ -259,7 +243,7 @@ export function Insights({
           )}
           {!status.configured && (
             <p>
-              Preview locally for free. To generate,{" "}
+              To generate a new yearbook,{" "}
               <button className="underline" onClick={openSettings}>
                 set up AI in Settings
               </button>
@@ -267,14 +251,9 @@ export function Insights({
             </p>
           )}
           <p>
-            Choose up to five friends. Uncheck one to swap in someone else. Each
-            friend’s request includes their display name, even with
-            conversations off. The final call receives all selected names,
-            friendship summaries and your stats. Unchanged analyses are reused.
-            Look for moments in People and your portrait in Activity. DM samples
-            contain unredacted text, timestamps and reactions. Fireworks may
-            cache prompts for up to 24 hours. Only include conversations you
-            have permission to share.
+            Choose up to five friends. Generating sends selected names,
+            statistics and friendship summaries to Fireworks. Saved analyses are
+            reused.
           </p>
           <fieldset disabled={busy}>
             {friends.length > 0 &&
@@ -285,7 +264,6 @@ export function Insights({
                       type="checkbox"
                       checked={includeDMs}
                       onChange={(e) => {
-                        setPreview(undefined);
                         include(e.target.checked);
                       }}
                     />{" "}
@@ -293,7 +271,7 @@ export function Insights({
                   </label>
                   <p>
                     {conversations
-                      ? "Up to 2,000 texts per friend, including the full year for shorter chats when space allows. Long messages may be shortened."
+                      ? "Fireworks also receives up to 2,000 unredacted texts per friend, including timestamps and reactions. Only share conversations with permission."
                       : "Only statistics for friends. Text-based moments are off."}
                   </p>
                 </>
@@ -312,7 +290,6 @@ export function Insights({
                   type="button"
                   className="soft"
                   onClick={() => {
-                    setPreview(undefined);
                     pick(
                       friends.length
                         ? []
@@ -329,7 +306,6 @@ export function Insights({
                       checked={friends.includes(i)}
                       disabled={friends.length >= 5 && !friends.includes(i)}
                       onChange={(e) => {
-                        setPreview(undefined);
                         pick(
                           e.target.checked
                             ? [...friends, i]
@@ -348,78 +324,14 @@ export function Insights({
                 )}
               </details>
             )}
-            {!preview ? (
-              <button className="soft" onClick={() => run("preview")}>
-                Preview locally
-              </button>
-            ) : (
-              <>
-                <h3>
-                  {preview.requests.length} new calls · up to $
-                  {preview.reserve.toFixed(5)}
-                </h3>
-                <ul>
-                  {Object.entries(preview.samples).map(([slot, counts]) => (
-                    <li key={slot}>
-                      <b>{d.friends[Number(slot)].name}</b> ·{" "}
-                      {counts.cached ? "Saved" : "New"} ·{" "}
-                      {counts.messages
-                        ? counts.messages.toLocaleString() +
-                          " messages in " +
-                          counts.excerpts +
-                          " excerpts"
-                        : "Stats only"}
-                    </li>
-                  ))}
-                </ul>
-                {!preview.cached && (
-                  <p>
-                    Review the requests below. The final prompt will replace
-                    pending summaries with the new titles, stories, personality
-                    profiles, dynamics and roasts.
-                  </p>
-                )}
-                {preview.requests.map(({ label, messages }) => (
-                  <details key={label}>
-                    <summary>
-                      {label.startsWith("Friend ")
-                        ? d.friends[Number(label.slice(7))].name
-                        : label}{" "}
-                      · View prompt
-                    </summary>
-                    <pre>
-                      {messages
-                        .map(
-                          (m) =>
-                            m.role.toUpperCase() +
-                            "\n" +
-                            (m.role === "user"
-                              ? JSON.stringify(JSON.parse(m.content), null, 2)
-                              : m.content),
-                        )
-                        .join("\n\n")}
-                    </pre>
-                  </details>
-                ))}
-                {blocked && !preview.cached && (
-                  <p>There isn’t enough budget left for another request.</p>
-                )}
-                <button
-                  className="primary"
-                  disabled={!preview.cached && (!status?.configured || blocked)}
-                  onClick={() => run("generate")}
-                >
-                  {preview.cached
-                    ? "Use saved result · free"
-                    : status?.sponsor
-                      ? "Send via sponsor & generate"
-                      : "Send to Fireworks & generate"}
-                </button>
-                <button className="soft" onClick={() => setPreview(undefined)}>
-                  Cancel
-                </button>
-              </>
-            )}
+            <p>Fireworks may cache requests for up to 24 hours.</p>
+            <button
+              className="primary"
+              onClick={() => run("generate")}
+              disabled={!status.configured && !status.hasCache}
+            >
+              {busy ? "Generating…" : "Generate AI Yearbook"}
+            </button>
           </fieldset>
         </>
       )}

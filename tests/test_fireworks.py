@@ -32,26 +32,26 @@ def setup(tmp_path, monkeypatch):
 
 
 def generate(c, p, sel):
-    preview = c.post(p + "/preview", json=sel).json()
+    prepared = c.post(p + "/prepare", json=sel).json()
     r = c.post(
-        p + "/generate", json=dict(**sel, approval=preview["approval"], confirmed=True)
+        p + "/generate", json=dict(**sel, approval=prepared["approval"], confirmed=True)
     )
-    return preview, r
+    return prepared, r
 
 
-def test_preview_binding_and_cache(setup):
+def test_preparation_binding_and_cache(setup):
     c, p, d, calls = setup
-    assert c.post(p + "/preview", json=dict(clips=["no"])).status_code == 422
-    prev = c.post(p + "/preview", json={}).json()
+    assert c.post(p + "/prepare", json=dict(clips=["no"])).status_code == 422
+    prev = c.post(p + "/prepare", json={}).json()
     body = dict(approval=prev["approval"], confirmed=True)
     assert c.post(p + "/generate", json=dict(**body, friends=[1])).status_code == 409
     assert not calls
     assert c.post(p + "/generate", json=body).status_code == 409
     prev, r = generate(c, p, {})
     assert r.is_success and calls[0]["reasoning_effort"] == "none"
-    assert calls[0]["messages"] == prev["requests"][0]["messages"]
+    assert set(prev) == {"approval", "cached", "sponsor"}
     prev, r = generate(c, p, {})
-    assert prev["cached"] and not prev["requests"] and r.json()["cost"] == 0
+    assert prev["cached"] and r.json()["cost"] == 0
     assert len(calls) == 1
     status = c.get(p).json()
     assert "fictional-only" not in str(status)
@@ -63,12 +63,12 @@ def test_preview_binding_and_cache(setup):
 def test_individual_then_overall_and_incremental_cache(setup):
     c, p, d, calls = setup
     sel = dict(friends=[1, 4], conversations=True)
-    preview, r = generate(c, p, sel)
+    prepared, r = generate(c, p, sel)
     assert r.is_success
     assert len(calls) == 3
-    assert len(preview["requests"]) == 3
+    assert set(prepared) == {"approval", "cached", "sponsor"}
+    assert c.post(p + "/preview", json=sel).status_code in (404, 405)
     for i, slot in enumerate(["1", "4"]):
-        assert calls[i]["messages"] == preview["requests"][i]["messages"]
         content = json.loads(calls[i]["messages"][1]["content"])
         assert (
             content["name"] == d["friends"][int(slot)]["name"]
@@ -84,8 +84,7 @@ def test_individual_then_overall_and_incremental_cache(setup):
             == d["friends"][int(slot)]["count"]
         )
         assert (
-            sum(map(len, content["excerpts"]))
-            == preview["samples"][slot]["messages"]
+            0 < sum(map(len, content["excerpts"]))
             <= 2000
         )
     final = json.loads(calls[-1]["messages"][1]["content"])
@@ -102,8 +101,8 @@ def test_individual_then_overall_and_incremental_cache(setup):
     assert r.json()["cost"] == 0.000195
     sel["friends"].append(0)
     prev, r = generate(c, p, sel)
-    assert len(calls) == 5 and len(prev["requests"]) == 2
-    assert prev["samples"]["4"]["cached"]
+    assert len(calls) == 5
+    assert json.loads(calls[3]["messages"][1]["content"])["name"] == d["friends"][0]["name"]
     prev, r = generate(c, p, sel)
     assert prev["cached"] and len(calls) == 5
     assert r.json()["cost"] == 0
@@ -112,7 +111,7 @@ def test_individual_then_overall_and_incremental_cache(setup):
     assert c.delete(p).is_success
     assert c.get(year).json()["data"]["yearbook"] is None
     assert c.get(url).status_code == 404
-    assert not c.post(p + "/preview", json=sel).json()["samples"]["1"]["cached"]
+    assert not c.post(p + "/prepare", json=sel).json()["cached"]
 
 
 def test_resume_after_partial_failure(setup, monkeypatch):
@@ -131,7 +130,7 @@ def test_resume_after_partial_failure(setup, monkeypatch):
     assert "1 of 2" in r.json()["detail"]
     monkeypatch.setattr(fw, "complete", good)
     prev, r = generate(c, p, sel)
-    assert prev["samples"]["1"]["cached"]
+    assert json.loads(calls[1]["messages"][1]["content"])["name"] == d["friends"][2]["name"]
     assert len(calls) == 3 and r.is_success
     assert "insideJoke" not in r.json()["yearbook"]["friendships"]["1"]
 
@@ -180,7 +179,7 @@ def test_failed_requests_reserved_and_capped(setup, monkeypatch):
             p + "/generate",
             json=dict(
                 confirmed=True,
-                approval=c.post(p + "/preview", json={}).json()["approval"],
+                approval=c.post(p + "/prepare", json={}).json()["approval"],
             ),
         )
 
@@ -228,7 +227,7 @@ def test_truncated_output_charged_by_usage(setup, monkeypatch):
         )
 
     monkeypatch.setattr(httpx.Client, "post", truncated)
-    ticket = c.post(p + "/preview", json={}).json()["approval"]
+    ticket = c.post(p + "/prepare", json={}).json()["approval"]
     response = c.post(p + "/generate", json=dict(approval=ticket, confirmed=True))
     assert response.status_code == 502
     assert "token limit" in response.json()["detail"]
@@ -264,7 +263,7 @@ def test_sampler_favors_laughs_and_late_nights_without_persisting_text():
     assert len(ids) == len(set(ids)) == 60
 
 
-def test_edited_message_requires_new_preview(tmp_path, monkeypatch):
+def test_edited_message_requires_new_preparation(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "PRIVATE", tmp_path)
     sent = []
     monkeypatch.setattr(fw, "complete", lambda *args: sent.append(True))
@@ -285,9 +284,9 @@ def test_edited_message_requires_new_preview(tmp_path, monkeypatch):
     data = c.get(year).json()["data"]
     p = year + "/" + data["id"] + "/ai"
     sel = dict(friends=[0], conversations=True)
-    preview = c.post(p + "/preview", json=sel).json()
+    prepared = c.post(p + "/prepare", json=sel).json()
     edited = True
-    body = dict(**sel, confirmed=True, approval=preview["approval"])
+    body = dict(**sel, confirmed=True, approval=prepared["approval"])
     assert c.post(p + "/generate", json=body).status_code == 409
     assert not sent
     assert not list(tmp_path.glob("ai-demo-*.json"))
@@ -308,21 +307,21 @@ def test_summary_failure_does_not_repeat_friends(setup, monkeypatch):
     assert r.status_code == 429 and "2 of 2" in r.json()["detail"]
     monkeypatch.setattr(fw, "complete", success)
     prev, r = generate(c, p, sel)
-    assert r.is_success and len(prev["requests"]) == 1 and len(calls) == 3
-    assert prev["requests"][0]["label"] == "Overall personality"
+    assert r.is_success and len(calls) == 3
+    assert "friends" in json.loads(calls[-1]["messages"][1]["content"])
 
 
 def test_prompt_holds_reject_overspending(setup, monkeypatch):
     c, p, d, calls = setup
     sel = dict(friends=[0, 1], conversations=True)
     monkeypatch.setattr(fw, "annual_limit", lambda folder, demo: fw.RESERVE)
-    preview, r = generate(c, p, sel)
-    assert preview["blocked"] and r.status_code == 409 and not calls
+    prepared, r = generate(c, p, sel)
+    assert r.status_code == 409 and not calls
 
 
 def test_five_friend_limit_and_profiles(setup):
     c, p, d, calls = setup
-    assert c.post(p + "/preview", json={"friends": list(range(6))}).status_code == 422
+    assert c.post(p + "/prepare", json={"friends": list(range(6))}).status_code == 422
     assert not calls
     _, r = generate(c, p, dict(friends=[1, 2, 3, 4, 5]))
     yearbook = r.json()["yearbook"]
@@ -431,7 +430,7 @@ def test_name_changes_invalidate_stats_and_portrait_cache(setup, tmp_path):
     prev, r = generate(c, p, sel)
     assert r.is_success
     assert (
-        json.loads(prev["requests"][0]["messages"][1]["content"])["name"]
+        json.loads(calls[0]["messages"][1]["content"])["name"]
         == d["friends"][0]["name"]
     )
     path = next(tmp_path.glob("demo-*.json"))
@@ -454,7 +453,7 @@ def test_sponsored_route_is_bound_to_approval(setup, monkeypatch, tmp_path):
     file.chmod(0o600)
     host = "https://left-on-read-sponsor.example.workers.dev"
     assert c.get(p).json()["sponsor"] == host
-    prev = c.post(p + "/preview", json={}).json()
+    prev = c.post(p + "/prepare", json={}).json()
     file.write_text("lor1.left-on-read-sponsor.example." + "b" * 64)
     assert (
         c.post(
