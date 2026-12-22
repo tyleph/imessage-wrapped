@@ -53,6 +53,7 @@ export type Group = {
   highlights: { id: string; label: string }[];
 };
 export type Data = {
+  conversationSamples?: boolean;
   yearbook?: Yearbook | null;
   traits?: Trait[];
   moments?: Highlight[];

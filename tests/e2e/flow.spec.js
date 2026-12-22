@@ -50,6 +50,13 @@ for (const width of [390, 1280])
     await click("Settings");
     await click("Preview locally");
     await expect(page.locator(".insights pre")).toContainText('"clips": []');
+    await expect(page.locator(".insights pre")).toContainText('"excerpts"');
+    await expect(page.locator(".insights li")).toHaveCount(5);
+    await page.getByLabel("Include conversations with selected friends").uncheck();
+    await expect(page.locator(".insights pre")).toHaveCount(0);
+    await click("Preview locally");
+    await expect(page.locator(".insights pre")).toContainText('"friends"');
+    await expect(page.locator(".insights pre")).not.toContainText('"excerpts"');
     await page.locator(".insights summary").last().click();
     await page
       .locator(".insights details")

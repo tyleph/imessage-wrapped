@@ -4,6 +4,7 @@ from calendar import month_abbr, day_abbr
 import time, re, secrets
 from .analytics import (
     first_replies,
+    friendship_windows,
     peak_periods,
     personality,
     behavior,
@@ -57,9 +58,11 @@ def build(year, source):
             candidates.append((score, item))
         return evidence, result
 
+    samples = []
     friends = []
     for k in rank(d)[:20]:
         v = d[k]
+        samples.append(friendship_windows(v, rx))
         starts, _, dbl, replies = stats(v)
         rate, mins, selected = moment(v)
         friends.append(
@@ -227,6 +230,7 @@ def build(year, source):
         count=len(ms),
         sent=len(mine),
         friends=friends,
+        conversationSamples=True,
         groups=groups,
         months=months,
         days=len(days),
@@ -246,4 +250,4 @@ def build(year, source):
         direct=sum(map(len, d.values())),
         group=sum(map(len, g.values())),
     )
-    return dict(version=4, data=data, refs=refs)
+    return dict(version=5, data=data, refs=refs, samples=samples)

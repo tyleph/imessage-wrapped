@@ -17,6 +17,7 @@ type Status = {
 };
 type Preview = {
   approval: string;
+  samples: Record<string, { excerpts: number; messages: number }>;
   messages: { role: string; content: string }[];
   cached: boolean;
 };
@@ -33,12 +34,15 @@ export function Insights({
   const path = "years/" + d.year + "/" + d.id + "/ai";
   const [status, setStatus] = useState<Status>(),
     [preview, setPreview] = useState<Preview>(),
+    [includeDMs, include] = useState(true),
     [selected, select] = useState<string[]>([]),
     [friends, pick] = useState<number[]>(() =>
       d.friends.slice(0, 5).map((_, i) => i),
     ),
     [busy, wait] = useState(false),
     [err, error] = useState("");
+  const conversations =
+    !!d.conversationSamples && includeDMs && friends.length > 0;
   async function load() {
     setStatus(await api<Status>(path));
   }
@@ -54,7 +58,7 @@ export function Insights({
           await api<Preview>(
             path + "/preview",
             "POST",
-            JSON.stringify({ clips: selected, friends }),
+            JSON.stringify({ clips: selected, friends, conversations }),
           ),
         );
       if (action === "generate" && preview) {
@@ -67,6 +71,7 @@ export function Insights({
             approval: preview.approval,
             friends,
             confirmed: true,
+            conversations,
           }),
         );
         changed(result.yearbook ?? null);
@@ -139,12 +144,38 @@ export function Insights({
       <p>
         Generate your texting personality, a roast and stories for selected
         friends. Find them in Wrapped, Activity and People. A new generation
-        replaces the previous set. Stats use numbered friend slots. Add clips
-        only if you want to share text. Selected clips can include names, times
-        and up to 200 messages each. Fireworks may cache prompts for up to 24
-        hours. Only include conversations you have permission to share.
+        replaces the previous set. Friend slots are numbered. Conversation
+        samples include unredacted text, timestamps and reactions. Extra moments
+        can also include chat and sender names. Fireworks may cache prompts for
+        up to 24 hours. Only include conversations you have permission to share.
       </p>
       <fieldset disabled={busy}>
+        {friends.length > 0 &&
+          (d.conversationSamples ? (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={includeDMs}
+                  onChange={(e) => {
+                    setPreview(undefined);
+                    include(e.target.checked);
+                  }}
+                />{" "}
+                Include conversations with selected friends
+              </label>
+              <p>
+                {conversations
+                  ? "Up to 1,000 messages across 12 DM excerpts per friend. Long messages are shortened. Preview the exact text locally before sending."
+                  : "Only statistics for friends. Extra moments below still include text."}
+              </p>
+            </>
+          ) : (
+            <p>
+              Refresh Wrapped in Settings to sample conversations. This snapshot
+              supports friend statistics only.
+            </p>
+          ))}
         {d.friends.length > 0 && (
           <details>
             <summary>Friendship stories · {friends.length} selected</summary>
@@ -190,7 +221,7 @@ export function Insights({
           </details>
         )}
         <details>
-          <summary>Choose moments · {selected.length} selected</summary>
+          <summary>Choose extra moments · {selected.length} selected</summary>
           {d.moments?.map((m) => (
             <label key={m.id}>
               <input
@@ -216,6 +247,24 @@ export function Insights({
           </button>
         ) : (
           <>
+            {conversations && (
+              <>
+                <h3>Conversation samples</h3>
+                <ul>
+                  {Object.entries(preview.samples).map(([slot, counts]) => (
+                    <li key={slot}>
+                      {d.friends[Number(slot)].name} · slot {slot} ·{" "}
+                      {counts.messages
+                        ? counts.excerpts +
+                          " excerpts · " +
+                          counts.messages +
+                          " messages"
+                        : "No additional text available"}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <h3>Review the exact prompt</h3>
             <pre>
               {preview.messages
