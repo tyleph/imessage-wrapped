@@ -33,9 +33,12 @@ export function Story({
   }
   useEffect(() => {
     if (asking || paused || held || blocked || last) return;
-    const id = setInterval(() => F((x) => x + 1), 80);
+    const id = setInterval(
+      () => F((x) => x + 1),
+      s.ai ? Math.max(80, s.caption.length * 0.42) : 80,
+    );
     return () => clearInterval(id);
-  }, [asking, paused, held, blocked, last, i]);
+  }, [asking, paused, held, blocked, last, i, s]);
   useEffect(() => {
     if (progress >= 100 && !paused && !blocked) move(i + 1);
   }, [progress, paused, blocked]);

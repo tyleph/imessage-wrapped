@@ -52,33 +52,34 @@ export function stories(d: Data) {
     );
     for (const [index, arc] of Object.entries(
       d.yearbook?.friendships ?? {},
-    ).slice(0, 2)) {
+    ).slice(0, 5)) {
       const friend = d.friends[Number(index)];
       if (friend) {
         add("✦ AI · You + " + friend.name, arc.title, arc.story, { ai: true });
-        const bit = arc.insideJoke || arc.funniest || arc.unhinged;
-        if (bit)
-          add(
-            "✦ AI · You + " + friend.name,
-            arc.insideJoke
-              ? "The running joke"
-              : arc.funniest
-                ? "Funniest exchange"
-                : "Most unhinged",
-            bit,
-            { ai: true },
-          );
+        const labels = {
+          insideJoke: "The running joke",
+          funniest: "Funniest exchange",
+          unhinged: "Most unhinged",
+          controversial: "The hot take",
+        };
+        for (const category of Object.keys(labels) as (keyof typeof labels)[]) {
+          const pick = arc[category] ? category : (`${category}2` as const);
+          if (!arc[pick]) continue;
+          const source = arc.sources?.[pick];
+          add("✦ AI · You + " + friend.name, labels[category], arc[pick]!, {
+            ai: true,
+            ...(source
+              ? {
+                  clip: "ai-" + index + "-" + pick,
+                  focus: source.focus,
+                  name: friend.name,
+                }
+              : {}),
+          });
+          break;
+        }
       }
     }
-    const hot = d.friends.reduce((a, b) =>
-      a.peak.rate >= b.peak.rate ? a : b,
-    );
-    add(
-      "Fastest fingers",
-      hot.peak.count + " texts",
-      "in " + hot.peak.minutes + " minutes. " + hot.peak.date,
-      { name: hot.name, clip: hot.peak.id },
-    );
     const streak = d.friends.reduce((a, b) => (a.streak >= b.streak ? a : b));
     add(
       "Best streak in your top 20",

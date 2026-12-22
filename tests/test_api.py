@@ -15,9 +15,10 @@ def test_flow(tmp_path, monkeypatch):
     s = client.get(path).json()["data"]
     assert sum(c["n"] for c in s["cells"]) == s["sent"]
     assert sum(m["count"] for m in s["months"]) == s["count"]
-    peak = s["friends"][0]["peak"]
-    url = f"{path}/{s['id']}/replays/{peak['id']}"
-    assert len(client.get(url).json()) == peak["count"]
+    assert "peak" not in s["friends"][0]
+    clip = s["friends"][0]["moments"][0]
+    url = f"{path}/{s['id']}/replays/{clip['id']}"
+    assert client.get(url).json()[clip["focus"]]["text"]
     assert "refs" not in s
     assert client.post(path + "/refresh").is_success
     assert client.get(url).status_code == 409
