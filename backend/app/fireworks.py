@@ -15,7 +15,6 @@ from pydantic import BaseModel, Field
 
 from .analytics import distinctive_words
 
-REPLAY_RADIUS = 10
 MODEL = "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
 ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions"
 # Integer units of $0.00000001. Standard serverless rates per million tokens.
@@ -170,7 +169,7 @@ def clean_friendship(story, name):
                 continue
             # Older saved clips used four lines of lead-in. Recompute without
             # modifying the saved report so Show original still targets its line.
-            sources[key] = dict(source, focus=min(REPLAY_RADIUS, source["line"] % 200))
+            sources[key] = dict(source, focus=source["line"] % 200)
         clean[key] = value
     if "sources" in story:
         clean["sources"] = sources
@@ -463,6 +462,41 @@ def normalized(text):
     return " ".join(re.findall(r"\w+|[^\w\s.,!?;:'\"‘’“”]", text.casefold()))
 
 
+def locate_exchange(windows, texts, detail, source):
+    """Verify a saved citation, recovering old mismatches only within this DM."""
+    cited = divmod(source["line"], 200)
+    anchors = distinctive_words(detail)
+    # Older reports can quote both setup and punchline on separate lines.
+    quotes = [
+        normalized(q)
+        for q in re.findall(r"""(?<!\w)["“‘'](.+?)["”’'](?!\w)""", detail)
+        if len(normalized(q).split()) >= 3
+    ]
+    candidates = []
+    for w, window in enumerate(windows):
+        bodies = [normalized(texts.get(row[0], "")) for row in window["rows"]]
+        hits = [
+            [i for i, body in enumerate(bodies) if f" {q} " in f" {body} "]
+            for q in quotes
+        ]
+        if hits:
+            if all(hits):
+                if cited[0] == w and cited[1] in hits[0]:
+                    return cited
+                candidates.extend((w, i) for i in hits[0])
+            continue
+        for i, body in enumerate(bodies):
+            shared = anchors & distinctive_words(body)
+            if (w, i) == cited and len(shared) >= 2:
+                return cited
+            mine = window["rows"][i][2]
+            if len(shared) >= 3 and source.get("mine", mine) == mine:
+                candidates.append((w, i))
+    if len(candidates) == 1:
+        return candidates[0]
+    raise HTTPException(404, "Couldn’t reliably match this highlight to saved messages.")
+
+
 def profile(nickname, sent, reply):
     # The model names the style. Only measured values describe the speaker.
     fact = f"{sent:,} message" + ("" if sent == 1 else "s") + " sent"
@@ -542,7 +576,7 @@ def ground_moments(book, payload):
         used.add(text)
         sources[kind] = dict(
             line=n,
-            focus=min(REPLAY_RADIUS, n % 200),
+            focus=n % 200,
             date=date,
             time=clock,
             mine=author == "you",

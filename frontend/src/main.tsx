@@ -176,7 +176,7 @@ function App() {
               </button>
             )}
             <p>
-              Snapshots contain names and statistics. Replay text loads only
+              Snapshots contain names and statistics. Message text loads only
               when you open it.
             </p>
           </section>

@@ -27,38 +27,33 @@ export function Replay({
   d: Data;
   clip: { key: string; name: string; focus?: number };
 }) {
-  const [lines, L] = useState<Line[]>([]),
-    [error, E] = useState(""),
-    [i, X] = useState(0),
-    [playing, P] = useState(false);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [error, setError] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const match = lines.findIndex((line) => line.focus);
+  const selected = match >= 0 ? match : clip.focus;
   useEffect(() => {
+    let active = true;
     api<Line[]>("years/" + d.year + "/" + d.id + "/replays/" + clip.key)
-      .then(L)
-      .catch((e) => E(e.message));
-  }, []);
-  useEffect(() => {
-    if (!playing) return;
-    if (i >= lines.length) {
-      P(false);
-      return;
-    }
-    const timer = setTimeout(() => X(i + 1), 850);
-    return () => clearTimeout(timer);
-  }, [i, playing]);
+      .then((rows) => {
+        if (active) setLines(rows);
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [d.year, d.id, clip.key]);
   useEffect(() => {
     const thread = ref.current;
-    if (!thread) return;
-    const focus = thread.querySelector<HTMLElement>('[data-focus="true"]');
-    if (!playing && focus && clip.key.startsWith("ai-")) {
-      const offset =
-        focus.getBoundingClientRect().top - thread.getBoundingClientRect().top;
-      thread.scrollTop +=
-        offset - Math.max(0, (thread.clientHeight - focus.offsetHeight) / 2);
-    } else {
-      thread.scrollTop = playing ? thread.scrollHeight : 0;
-    }
-  }, [i, lines]);
+    const focus = thread?.querySelector<HTMLElement>('[data-focus="true"]');
+    if (!thread || !focus) return;
+    const offset =
+      focus.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    thread.scrollTop +=
+      offset - Math.max(0, (thread.clientHeight - focus.offsetHeight) / 2);
+  }, [lines, selected]);
   return (
     <>
       <h3>{clip.name}</h3>
@@ -66,44 +61,15 @@ export function Replay({
         {error ||
           (!lines.length ? "Loading…" : lines.length + " messages · private")}
       </p>
-      {lines.length > 1 && (
-        <>
-          <button
-            className="primary"
-            onClick={() => {
-              if (i >= lines.length || i === 0) X(1);
-              P(!playing);
-            }}
-          >
-            {playing
-              ? "Pause"
-              : i === lines.length
-                ? "Replay"
-                : i
-                  ? "Resume"
-                  : "Play"}
-          </button>{" "}
-          <button
-            className="soft"
-            onClick={() => {
-              P(false);
-              X(lines.length);
-              ref.current!.scrollTop = 0;
-            }}
-          >
-            Show all
-          </button>
-        </>
-      )}
       <div ref={ref} className="thread">
-        {lines.slice(0, i || lines.length).map((l, j) => (
+        {lines.map((l, j) => (
           <div
             key={j}
-            data-focus={clip.focus === j}
+            data-focus={selected === j}
             className={l.mine ? "mine" : ""}
           >
             <small>
-              {clip.focus === j ? "✦ Moment · " : ""}
+              {selected === j ? "✦ Moment · " : ""}
               {l.who} · {l.time}
             </small>
             <div>{l.text}</div>

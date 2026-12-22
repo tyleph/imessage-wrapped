@@ -567,15 +567,25 @@ def test_measured_personality_evidence_in_stats_only_mode(setup):
     assert "sources" not in story
 
 
-def test_old_yearbook_replay_keeps_focus_with_more_context(setup, tmp_path):
+def test_old_yearbook_replay_keeps_focus_with_more_context(setup, tmp_path, monkeypatch):
     c, p, d, _ = setup
     year = d["year"]
     snap = api.read(year, True)
     window, rows = next(
         (i, w["rows"]) for i, w in enumerate(snap["samples"][0]) if len(w["rows"]) >= 21
     )
+    texts = {
+        rows[2][0]: "Midnight pancake delivery",
+        rows[5][0]: "Bring maple syrup",
+        rows[10][0]: "The runaway garden gnome",
+    }
+    monkeypatch.setattr(api, "message_texts", lambda *_: texts)
     source = dict(line=window * 200 + 10, focus=4)
-    story = dict(funniest="A fictional moment", sources=dict(funniest=source))
+    story = dict(
+        funniest="The runaway garden gnome.",
+        funniest2="Setup: ‘Midnight pancake delivery’ Punchline: ‘Bring maple syrup’",
+        sources=dict(funniest=source, funniest2=dict(line=window * 200, focus=0)),
+    )
     state = dict(
         sid=d["id"], spent=0, result=dict(yearbook=dict(friendships={"0": story}))
     )
@@ -583,12 +593,20 @@ def test_old_yearbook_replay_keeps_focus_with_more_context(setup, tmp_path):
     report = c.get(p).json()["result"]["yearbook"]["friendships"]["0"]
     focus = report["sources"]["funniest"]["focus"]
     replay = c.get(p.removesuffix("/ai") + "/replays/ai-0-funniest").json()
-    assert len(replay) == 21 and focus == 10
+    assert len(replay) == len(rows) and focus == 10
     assert replay[focus]["time"] == rows[10][1]
-    assert (
-        replay[focus]["text"]
-        == api.message_texts(year, True, [rows[10][0]])[rows[10][0]]
-    )
+    assert replay[focus]["text"] == "The runaway garden gnome"
+    url = p.removesuffix("/ai") + "/replays/ai-0-funniest2"
+    recovered = c.get(url).json()
+    assert [i for i, row in enumerate(recovered) if row["focus"]] == [2]
+    assert recovered[5]["text"] == "Bring maple syrup"
+    texts[rows[3][0]] = "Midnight pancake delivery"
+    assert c.get(url).status_code == 404  # Ambiguous setup.
+    del texts[rows[3][0]]
+    del texts[rows[5][0]]
+    assert c.get(url).status_code == 404  # Missing punchline.
+    texts.clear()
+    assert c.get(url).status_code == 404
 
 
 def test_budget_preserves_exchange_context_and_speaker_boundaries():

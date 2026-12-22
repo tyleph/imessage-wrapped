@@ -90,7 +90,13 @@ export type Info = {
   data: Data | null;
   demo: boolean;
 };
-export type Line = { who: string; text: string; time: string; mine: boolean };
+export type Line = {
+  focus?: boolean;
+  who: string;
+  text: string;
+  time: string;
+  mine: boolean;
+};
 export type Card = {
   title: string;
   value: string;

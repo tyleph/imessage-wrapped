@@ -82,35 +82,38 @@ def replay(year, demo, sid, key):
     if not snap or snap["data"]["id"] != sid:
         raise HTTPException(409, "Snapshot changed. Reload the recap.")
     refs = snap["refs"].get(key)
+    focus = None
     if key.startswith("ai-"):
-        from .fireworks import REPLAY_RADIUS, current
+        from .fireworks import current, locate_exchange
 
         book = current(PRIVATE, year, demo, sid, snap["data"]["friends"]) or {}
         for slot, story in book.get("friendships", {}).items():
             for kind, source in story.get("sources", {}).items():
                 if key != f"ai-{slot}-{kind}":
                     continue
-                window, focus = divmod(source["line"], 200)
-                rows = snap["samples"][int(slot)][window]["rows"]
+                windows = snap["samples"][int(slot)]
+                ids = [row[0] for w in windows for row in w["rows"]]
+                texts = message_texts(year, demo, ids)
+                window, focus = locate_exchange(windows, texts, story[kind], source)
                 name = snap["data"]["friends"][int(slot)]["name"]
                 refs = [
                     [guid, "You" if mine else name, stamp, mine]
-                    for guid, stamp, mine, _ in rows[
-                        max(0, focus - REPLAY_RADIUS) : focus + REPLAY_RADIUS + 1
-                    ]
+                    for guid, stamp, mine, _ in windows[window]["rows"]
                 ]
     if not refs:
         raise HTTPException(404, "Unknown moment.")
-    texts = message_texts(year, demo, [x[0] for x in refs])
+    if focus is None:
+        texts = message_texts(year, demo, [x[0] for x in refs])
     return [
         dict(
+            focus=i == focus,
             who=name,
             time=t,
             mine=mine,
             text=texts.get(guid, "[Message unavailable]")
             or "[Media or unavailable text]",
         )
-        for guid, name, t, mine in refs
+        for i, (guid, name, t, mine) in enumerate(refs)
     ]
 
 

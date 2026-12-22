@@ -179,12 +179,13 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await page.getByText("Hide original").click();
   await expect(page.locator(".original-text")).toHaveCount(0);
   await page.route("**/replays/ai-0-insideJoke", route=>route.fulfill({json:Array.from({length:21},(_,i)=>({
-    mine:i%2===0,who:i%2===0?"You":"Sam",text:i===10?"Is cereal soup?":"Breakfast chat",time:"08:00"
+    mine:i%2===0,who:i%2===0?"You":"Sam",focus:i===15,text:i===15?"Is cereal soup?":"Breakfast chat",time:"08:00"
   }))}));
-  await page.getByText("▶ Related exchange · 01-02").click();
+  await page.getByText("View exchange").first().click();
   await expect(page.locator(".thread [data-focus=true]")).toContainText("Is cereal soup?");
   await expect(page.locator(".thread [data-focus=true]")).toBeInViewport();
   await expect(page.locator(".thread > div")).toHaveCount(21);
+  await expect(page.locator("dialog button")).toHaveCount(1);
   await page.getByText("Close ×").click();
   await expect(page.locator(".timeline>div")).toHaveCount(12);
   await page.getByRole("button", { name: "Home", exact: true }).click();

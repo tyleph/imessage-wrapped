@@ -116,8 +116,7 @@ export function Friendship({
                         className="soft"
                         onClick={() => replay(id, friend.name, source.focus)}
                       >
-                        ▶ Related exchange · {source.date}
-                        {source.time ? " · " + source.time : ""}
+                        View exchange
                       </button>
                     </div>
                   );
@@ -155,8 +154,9 @@ function OriginalLine({ path, focus }: { path: string; focus: number }) {
     fail(false);
     try {
       const rows = await api<Line[]>(path);
-      if (!rows[focus]) throw Error();
-      setLine(rows[focus]);
+      const original = rows.find((row) => row.focus) ?? rows[focus];
+      if (!original) throw Error();
+      setLine(original);
     } catch {
       fail(true);
     } finally {
