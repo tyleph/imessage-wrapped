@@ -35,7 +35,9 @@ for (const width of [390, 1280])
     expect((await dl).suggestedFilename()).toContain("wrapped-");
     await click("Close ×");
     await click("Activity");
-    await expect(page.locator(".moments button").first()).toContainText("After midnight");
+    await expect(page.locator(".moments button").first()).toContainText(
+      "After midnight",
+    );
     await expect(page.getByText("Median first reply")).toBeVisible();
     await expect(page.locator(".heat button")).toHaveCount(168);
     await expect(page.locator(".signals").first()).toBeVisible();
@@ -48,11 +50,48 @@ for (const width of [390, 1280])
     await click("Settings");
     await click("Preview locally");
     await expect(page.locator(".insights pre")).toContainText('"clips": []');
-    await page.locator(".insights summary").click();
-    await page.locator(".insights input").first().check();
+    await page.locator(".insights summary").last().click();
+    await page
+      .locator(".insights details")
+      .last()
+      .locator("input")
+      .first()
+      .check();
     await expect(page.locator(".insights pre")).toHaveCount(0);
     await click("Preview locally");
     await expect(page.locator(".insights pre")).toContainText('"lines"');
     await click("Cancel");
     await click("Refresh Wrapped");
   });
+test("AI stays out of exports and appears on the selected friendship", async ({
+  page,
+}) => {
+  await page.route("**/api/years/*", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.data.yearbook = {
+      personality: "Night courier",
+      description: "You never sleep.",
+      roast: "Midnight again.",
+      friendships: {
+        0: {
+          title: "The arc",
+          story: "May was busy.",
+          roast: "Get some sleep.",
+        },
+      },
+    };
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await expect(page.locator(".yearbook")).toContainText("Night courier");
+  await page.getByRole("button", { name: "People", exact: true }).click();
+  await expect(page.locator(".duo")).toContainText("May was busy.");
+  await expect(page.locator(".timeline>div")).toHaveCount(12);
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.locator(".hero button").click();
+  for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".story")).toContainText("The arc");
+  await expect(page.locator(".story").getByText("Share")).toHaveCount(0);
+});

@@ -64,6 +64,7 @@ export function Story({
     <div className="veil">
       <div
         className="story"
+        data-ai={s.ai}
         ref={panel}
         tabIndex={-1}
         role="dialog"
@@ -158,7 +159,7 @@ export function Story({
           <button onClick={() => move(i - 1)} disabled={!i}>
             ‹ Back
           </button>
-          {!asking && (
+          {!asking && !s.ai && (
             <button
               onClick={() => {
                 P(true);

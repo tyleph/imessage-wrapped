@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { type Actions, type Pair, type Page, num } from "./api";
+import { Portrait, Friendship } from "./Yearbook";
 import { Traits, Moments } from "./Signals";
 function List({ pairs }: { pairs: Pair[] }) {
   return (
@@ -44,6 +45,7 @@ export function Explore({
   if (page === "Activity")
     return (
       <>
+        {d.yearbook && <Portrait book={d.yearbook} />}
         <section>
           <h2>{d.title}</h2>
           {d.firstReply && (
@@ -187,6 +189,9 @@ export function Explore({
         </select>
         <h2>{item.name}</h2>
         <p>{num(item.count)} messages exchanged</p>
+        {people && d.yearbook?.friendships[index] && (
+          <Friendship friend={f} story={d.yearbook.friendships[index]} />
+        )}
         {people ? (
           <>
             <Stats

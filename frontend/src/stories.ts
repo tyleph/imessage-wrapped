@@ -1,5 +1,10 @@
 import { num, type Data, type Card } from "./api";
-export type Slide = Card & { quiz?: string[]; clip?: string; focus?: number };
+export type Slide = Card & {
+  ai?: boolean;
+  quiz?: string[];
+  clip?: string;
+  focus?: number;
+};
 export function stories(d: Data) {
   const slides: Slide[] = [];
   const add = (
@@ -45,6 +50,13 @@ export function stories(d: Data) {
       num(first.count) + " messages between you two.",
       { quiz: d.friends.slice(0, 4).map((f) => f.name), name: first.name },
     );
+    for (const [index, arc] of Object.entries(
+      d.yearbook?.friendships ?? {},
+    ).slice(0, 2)) {
+      const friend = d.friends[Number(index)];
+      if (friend)
+        add("✦ AI · You + " + friend.name, arc.title, arc.story, { ai: true });
+    }
     const hot = d.friends.reduce((a, b) =>
       a.peak.rate >= b.peak.rate ? a : b,
     );
@@ -62,12 +74,20 @@ export function stories(d: Data) {
       { name: streak.name },
     );
   }
-  add(
-    "Your texting DNA",
-    d.title,
-    d.traits?.[0]?.reason ??
-      "Your median reply in active DMs was " + d.reply + ".",
-  );
+  if (d.yearbook)
+    add(
+      "✦ AI · Your texting DNA",
+      d.yearbook.personality,
+      d.yearbook.description,
+      { ai: true },
+    );
+  else
+    add(
+      "Your texting DNA",
+      d.title,
+      d.traits?.[0]?.reason ??
+        "Your median reply in active DMs was " + d.reply + ".",
+    );
   add(
     "One more thing…",
     num(d.doubles),
@@ -110,6 +130,10 @@ export function stories(d: Data) {
       focus: h.focus,
     });
   }
+  if (d.yearbook)
+    add("✦ AI · The annual roast", "Shots fired.", d.yearbook.roast, {
+      ai: true,
+    });
   add(
     "That’s your " + d.year,
     num(d.count),
