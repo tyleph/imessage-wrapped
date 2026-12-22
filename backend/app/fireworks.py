@@ -35,8 +35,10 @@ title: playful and specific, under 30 characters.
 Each narrative field gets ONE complete sentence. Its FollowUp field is the second sentence, a payoff that builds on the first. Aim for 15–22 words per sentence. Write like a friend who remembers the funniest detail. Skip generic compliments.
 story: open on a specific bit or topic from the texts. storyFollowUp: land a witty callback to that detail. Never assume plans happened. Without excerpts use monthly patterns only.
 With excerpts, ignore timestamps, counts, initiation, follow-ups, volume and reply speed entirely. Write about conversational chemistry.
-yourPersonality: address the viewer as you. theirPersonality: refer to the contact by name. Both profiles are required. Start each with a self-contained observation in your own words. Write one or two witty sentences EACH, grounded in that speaker's actual word choices, humor or recurring topics. Show their role through a specific habit. No generic labels or diagnoses.
-dynamic: choose a concrete conversational move by one speaker. dynamicFollowUp: show how the other plays along, escalates or undercuts it. Find a detail that would make this description wrong for another friendship.
+Write the profiles as a pair. profileScenes repeats promising exchanges from excerpts for easy reference. Choose one exchange that captures the chemistry. Read who wrote each line before assigning roles. Identify what one person cares about and how the other responds. Use a recurring topic only if separate scenes support it.
+yourPersonality: one witty sentence addressing you, giving the viewer a playful role specific to this topic. yourExample: a complete sentence paraphrasing what you actually said or did in the chat, including the specific subject.
+theirPersonality and theirExample: do the same for the named person, showing their side of that same exchange. Both examples must make sense alone. Make the contrast funny through concrete details. Never use reaction metadata, punctuation, timestamps, generic archetypes or texting habits as personality evidence. Do not diagnose people or claim a single exchange always happens.
+dynamic: describe another specific move by the viewer in one standalone sentence starting with You. dynamicFollowUp: describe the named person's response, starting with their name. Keep both grounded in the same scene.
 roast: set up an affectionate joke about the duo. roastFollowUp: deliver the punchline. Avoid absolutes, diagnoses and repeating the story.
 With excerpts, look for one strong moment in EACH category before looking for seconds. Leave unsupported picks empty. insideJoke needs a distinctive running bit on separate dates. funniest needs a setup and punchline together. unhinged can be an absurd tangent, dramatic overreaction or wild comparison. controversial can be a playful hot take or real disagreement, even about something trivial. Ordinary plans do not count.
 For each pick, copy a distinctive run of 3–8 consecutive words from one message into its Evidence field, without quotation marks. For inside jokes copy only the recurring phrase. Evidence is verbatim data, exempt from the narration rules. Use two sentences in the description: explain what happened, then land a playful observation about that exchange (22–36 words total). Include at least two specific content words spelled exactly as in the cited text. No digits, quotes, invented dialogue or reused events."""
@@ -173,92 +175,6 @@ def profile_sentences(value):
     )
 
 
-def writing_style(excerpts, author, name):
-    """Use only the speaker's included messages if generated prose was unusable."""
-    lines = [
-        text for group in excerpts for _, _, who, text, _ in group if who == author
-    ]
-    mine = author == "you"
-    if any(re.search(r"[!?]{3,}", line) for line in lines):
-        return (
-            "You send punctuation in packs. A single mark would be doing the work of an entire chorus."
-            if mine
-            else f"{name} gives punctuation a speaking role. You can hear the volume go up without a voice note."
-        )
-    if any(len(re.findall(r"[A-Z]", line)) >= 8 and line.isupper() for line in lines):
-        return (
-            "You turn caps lock into a stage microphone. Even the quiet parts have projection."
-            if mine
-            else f"{name} knows when to bring out the capital letters. Suddenly the chat has surround sound."
-        )
-    if sum("?" in line for line in lines) >= 3:
-        return (
-            "You keep a spare question up your sleeve. This chat is one theme song away from a talk show."
-            if mine
-            else f"{name} brings the interview questions. Somewhere along the way this became a podcast."
-        )
-    return ""
-
-
-def complete_profiles(story, name, windows, used):
-    """Fill missing cards from speaker-specific metadata without loading texts."""
-    for mine, key in ((True, "yourPersonality"), (False, "theirPersonality")):
-        if story.get(key):
-            continue
-        rows = [row for w in windows for row in w["rows"] if row[2] == mine]
-        reactions = [tap for row in rows for tap in row[3]]
-        candidates = []
-
-        def add(tag, viewer, friend):
-            candidates.append((tag, viewer if mine else friend))
-
-        if "laugh" in reactions:
-            add(
-                "laugh",
-                f"You landed a laugh reaction in the chat with {name}. The punchline fit in a text bubble.",
-                f"{name} got a laugh in the chat. A tiny HAHA is still a standing ovation.",
-            )
-        if "love" in reactions:
-            add(
-                "love",
-                f"You sent a text worth a heart. In this chat with {name}, a thumbs-up wouldn’t cut it.",
-                f"{name} earned a heart reaction. Somewhere in this thread, words needed backup.",
-            )
-        if any(row[1][6:8] in ("00", "01", "02", "03", "04") for row in rows):
-            add(
-                "late",
-                f"You popped up in {name}’s chat after midnight. Bedtime had competition.",
-                f"{name} made an appearance after midnight. This chat has a night shift.",
-            )
-        if any(
-            a[2] == b[2] == mine
-            for w in windows
-            for a, b in zip(w["rows"], w["rows"][1:])
-        ):
-            add(
-                "sequence",
-                "You give your thoughts their own sequels. One bubble is just the opening act.",
-                f"{name} sends texts in installments. Even a chat bubble can have a part two.",
-            )
-        if candidates:
-            # Prefer a different supported observation for each missing card.
-            tag, line = min(candidates, key=lambda item: used.count(item[0]))
-            used.append(tag)
-        elif rows:
-            line = (
-                "You made a cameo in the conversation. The sample leaves the rest of your act a mystery."
-                if mine
-                else f"{name} made a cameo in the chat. The sample leaves the rest of the story open."
-            )
-        else:
-            line = (
-                "There’s too little of your writing here to call your style."
-                if mine
-                else f"There’s too little of {name}’s writing here to call their style."
-            )
-        story[key] = line
-
-
 def clean_friendship(story, name):
     # Apply at read time too so existing local reports benefit without a new call.
     clean = {}
@@ -343,11 +259,11 @@ def add_local_picks(story, windows):
         changes, w, i = max(options)
         turns = f"{changes} speaker change" + ("" if changes == 1 else "s")
         if title.startswith("😂"):
-            caption = f"The highlighted text got a laugh reaction. This exchange had {turns}, the most among eligible samples with a laugh."
+            caption = "The marked text got a laugh reaction."
         elif title.startswith("🌙"):
-            caption = f"The highlighted text was sent between midnight and 5 AM. This exchange had {turns}, the most among remaining late-night samples."
+            caption = "Sent between midnight and 5 AM."
         else:
-            caption = f"This exchange had {turns}, the most in any sampled exchange not already featured."
+            caption = f"{turns} in this exchange."
         used.add(w)
         _, stamp, mine, _ = windows[w]["rows"][i]
         date, clock = stamp.split()
@@ -373,10 +289,8 @@ def display_result(state, sid, friends, samples=None):
         slot: clean_friendship(story, friends[int(slot)]["name"])
         for slot, story in book["friendships"].items()
     }
-    used_styles = []
     for slot, story in friendships.items():
         windows = samples[int(slot)] if samples else []
-        complete_profiles(story, friends[int(slot)]["name"], windows, used_styles)
         add_local_picks(story, windows)
     portrait = {k: reader_voice(v) for k, v in book.items() if isinstance(v, str)}
     return dict(result, yearbook=dict(book, **portrait, friendships=friendships))
@@ -573,6 +487,32 @@ def reservation(size):
     return (size + OVERHEAD) * INPUT + MAX_OUTPUT * OUTPUT
 
 
+def profile_scenes(excerpts):
+    """Resurface a few contiguous exchanges with substance on both sides."""
+    ranked = []
+    for group in excerpts:
+        candidates = []
+        words = [distinctive_words(row[3]) for row in group]
+        for i in range(1, len(group)):
+            left, right = group[i - 1], group[i]
+            if left[0] + 1 != right[0] or left[2] == right[2]:
+                continue
+            # Favor a specific response over a long monologue followed by "ok".
+            depth = min(len(words[i - 1]), len(words[i]), 8)
+            if depth < 2:
+                continue
+            score = depth + min(3, len(words[i - 1] & words[i]))
+            start, end = i - 1, i + 1
+            if start and group[start - 1][0] + 1 == left[0]:
+                start -= 1
+            if end < len(group) and right[0] + 1 == group[end][0]:
+                end += 1
+            candidates.append((score, group[start:end]))
+        if candidates:
+            ranked.append(max(candidates, key=lambda item: item[0]))
+    return [rows for _, rows in sorted(ranked, key=lambda item: -item[0])[:4]]
+
+
 def friendship_request(stats, windows, texts, limit):
     # Expand each excerpt around its focal message. Each session is separate.
     groups = []
@@ -639,11 +579,22 @@ def friendship_request(stats, windows, texts, limit):
                 409, "Not enough space for each friend. Choose fewer friends."
             )
         content["excerpts"] = excerpts
+        # Reuse only lines already selected. Never displace messages or exceed the budget.
+        scenes = profile_scenes(excerpts)
+        available = min(6000, limit - len(serialize(content).encode()))
+        while scenes and len(serialize({"profileScenes": scenes}).encode()) > available:
+            scenes.pop()
+        if scenes:
+            content["profileScenes"] = scenes
     fields = {}
     for key, length in FRIEND_FIELDS.items():
         if not excerpts and key in ("dynamic", "yourPersonality", "theirPersonality"):
             continue
-        if key in ("story", "dynamic", "roast"):
+        if key.endswith("Personality"):
+            fields[key] = fields[key.replace("Personality", "Example")] = (
+                length - 2
+            ) // 2
+        elif key in ("story", "dynamic", "roast"):
             fields[key] = fields[key + "FollowUp"] = length // 2 - 2
         else:
             fields[key] = length
@@ -715,12 +666,15 @@ def metric_prose(value):
 def ground_moments(book, payload):
     content = json.loads(payload["messages"][1]["content"])
     name = content.get("name", "Them")
+    moves = ("", "")
     for key in ("story", "dynamic", "roast"):
         if key + "FollowUp" not in book:
             continue
         limit = FRIEND_FIELDS[key] // 2 - 2
         first = narration(book[key], limit)
         second = narration(book.pop(key + "FollowUp"), limit)
+        if key == "dynamic":
+            moves = first, second
         book[key] = sentence_pair(first, second) if first and second else first
     excerpts = content.get("excerpts", [])
     if not excerpts:
@@ -732,9 +686,20 @@ def ground_moments(book, payload):
             )
         return clean_friendship(book, name)
 
-    for key, author in (("yourPersonality", "you"), ("theirPersonality", "contact")):
-        value = complete_prose(book.get(key, ""), FRIEND_FIELDS[key])
-        book[key] = profile_sentences(value) or writing_style(excerpts, author, name)
+    for prefix, move in zip(("your", "their"), moves):
+        key = prefix + "Personality"
+        limit = (FRIEND_FIELDS[key] - 2) // 2
+        role = profile_sentences(complete_prose(book.get(key, ""), limit))
+        example = profile_sentences(
+            complete_prose(book.pop(prefix + "Example", ""), limit)
+        )
+        if role and example and not same_story(role, example):
+            book[key] = sentence_pair(role, example)
+        else:
+            book[key] = example or role
+        if not book[key] and move and not metric_prose(move):
+            book[key] = move
+            book["dynamic"] = ""
     if not book.get("story"):
         book["story"] = book.get("dynamic") or book.get("title", "")
         book["dynamic"] = ""

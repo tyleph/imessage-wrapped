@@ -158,6 +158,7 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toHaveCount(0);
   await expect(page.getByText("Delete AI results and cache")).toHaveCount(0);
   await page.getByText("Regenerate", {exact:true}).click();
+  await expect(page.getByText("Friendship stories · 1 of 5 selected")).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toBeVisible();
   await page.getByText("Back to results").click();
   expect(posts).toEqual([]);

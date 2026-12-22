@@ -84,6 +84,12 @@ export function Friendship({
           )}
         </div>
       )}
+      {story.sources && (!story.yourPersonality || !story.theirPersonality) && (
+        <p>
+          For both personality profiles, regenerate the AI Yearbook on Home with
+          conversations included.
+        </p>
+      )}
       {story.roast && (
         <blockquote className="duo-roast">
           <small>🔥 Duo roast</small>

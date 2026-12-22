@@ -84,7 +84,12 @@ def test_individual_then_overall_and_incremental_cache(setup):
             and "friends" not in content
         )
         assert any(line[2] == "contact" for w in content["excerpts"] for line in w)
-        assert set(content) == {"name", "year", "format", "excerpts"}
+        assert set(content) - {"profileScenes"} == {
+            "name",
+            "year",
+            "format",
+            "excerpts",
+        }
         assert 0 < sum(map(len, content["excerpts"])) <= 2000
     final = json.loads(calls[-1]["messages"][1]["content"])
     assert set(final["friends"]) == {"1", "4"}
@@ -554,12 +559,12 @@ def test_callback_requires_distinctive_words_on_separate_days():
     )
 
 
-def test_stats_only_profiles_use_local_metadata(setup):
+def test_stats_only_does_not_infer_personality_from_metadata(setup):
     c, p, d, calls = setup
     _, result = generate(c, p, dict(friends=[0]))
     story = result.json()["yearbook"]["friendships"]["0"]
     assert not story["dynamic"] and "sources" not in story
-    assert story["yourPersonality"] and story["theirPersonality"]
+    assert not story["yourPersonality"] and not story["theirPersonality"]
     assert "excerpts" not in calls[0]["messages"][1]["content"]
     assert (
         "yourPersonality"
@@ -783,7 +788,7 @@ def test_saved_profiles_preserve_good_sentences_and_resolve_roles():
     assert duo["story"] == "You were surprised, with Sam revealing the plot to you."
     assert duo["dynamic"] == "Your idea became Sam’s punchline."
     assert duo["yourPersonality"] == "You turn a grocery list into a heist."
-    assert "Sam got a laugh" in duo["theirPersonality"]
+    assert not duo["theirPersonality"]
     assert (
         fw.reader_voice("Make eye contact and contact the hotel.", "Sam")
         == "Make eye contact and contact the hotel."
@@ -805,17 +810,63 @@ def test_highlight_captions_describe_the_selected_sample():
         story, [window("12", ["laugh"], 3), window("01", [], 2), window("09", [], 5)]
     )
     picks = story["sources"]
+    assert all(len(pick["localCaption"]) < 50 for pick in picks.values())
     assert "laugh reaction" in picks["local0"]["localCaption"]
     assert "midnight and 5 AM" in picks["local1"]["localCaption"]
     assert "5 speaker changes" in picks["local2"]["localCaption"]
 
 
-def test_profile_backup_uses_only_the_right_speakers_writing():
-    excerpts = [
-        [
-            [0, "01-01 12:00", "you", "WHAT IS THIS", []],
-            [1, "01-01 12:01", "contact", "No way!!!", []],
-        ]
+def test_paired_profiles_keep_the_scene_if_the_role_is_unusable():
+    texts = {
+        "a": "The office fern needs an emergency meeting!!!",
+        "b": "Try moving that fern away from the radiator first.",
+    }
+    windows = [
+        dict(
+            focus=0,
+            rows=[
+                ["a", "01-01 12:00", False, ["laugh"]],
+                ["b", "01-01 12:01", True, ["love"]],
+            ],
+        )
     ]
-    assert "caps lock" in fw.writing_style(excerpts, "you", "Sam")
-    assert "punctuation" in fw.writing_style(excerpts, "contact", "Sam")
+    payload, _, size = fw.friendship_request(
+        dict(name="Sam"), windows, texts, fw.MAX_CONTENT_BYTES
+    )
+    content = json.loads(payload["messages"][1]["content"])
+    assert content["profileScenes"] == content["excerpts"]
+    assert size == len(payload["messages"][1]["content"].encode())
+    fields = payload["response_format"]["json_schema"]["schema"]["properties"]
+    book = dict.fromkeys(fields, "")
+    book.update(
+        story="The office fern had a rough week.",
+        yourPersonality="You’re the plant paramedic.",
+        yourExample="You prescribed a little distance from the radiator.",
+        theirPersonality="I was worried about the fern.",
+        theirExample="Sam called an emergency meeting over a houseplant.",
+        dynamic="You found a new spot for the fern.",
+        dynamicFollowUp="Sam turned the office fern into a boardroom emergency.",
+    )
+    result = fw.ground_moments(book.copy(), payload)
+    assert (
+        result["yourPersonality"] == book["yourPersonality"] + " " + book["yourExample"]
+    )
+    assert result["theirPersonality"] == book["theirExample"]
+    assert "yourExample" not in result and "theirExample" not in result
+    book["theirExample"] = "Median reply 10s."
+    result = fw.ground_moments(book, payload)
+    assert (
+        result["theirPersonality"]
+        == "Sam turned the office fern into a boardroom emergency."
+    )
+    assert not result["dynamic"]
+
+
+def test_profile_scenes_do_not_cross_gaps_or_speakers():
+    a = [0, "01-01 12:00", "you", "The raccoon needs legal counsel", []]
+    b = [2, "01-01 12:03", "contact", "Send the raccoon a lawyer", []]
+    assert not fw.profile_scenes([[a, b]])
+    b[0] = 1
+    assert not fw.profile_scenes([[a], [b]])
+    b[2] = "you"
+    assert not fw.profile_scenes([[a, b]])

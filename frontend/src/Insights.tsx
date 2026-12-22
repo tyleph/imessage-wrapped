@@ -28,10 +28,15 @@ export function Insights({
   changed: (book: Yearbook | null) => void;
 }) {
   const path = "years/" + d.year + "/" + d.id + "/ai";
-  const [selection, setSelection] = useState<YearbookSelection>(() => ({
-    friends: topFive(d),
-    conversations: !!d.sampleLimit,
-  }));
+  const [selection, setSelection] = useState<YearbookSelection>(() => {
+    const previous = d.yearbook?.friendships;
+    return {
+      friends: previous ? Object.keys(previous).map(Number) : topFive(d),
+      conversations:
+        !!d.sampleLimit &&
+        (!previous || Object.values(previous).some((f) => !!f.sources)),
+    };
+  });
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<YearbookStatus>(),
     [balance, setBalance] = useState<InviteBalance>(),
