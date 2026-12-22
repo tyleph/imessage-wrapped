@@ -14,6 +14,43 @@ function List({ pairs }: { pairs: Pair[] }) {
     </>
   );
 }
+function Vocabulary({ pairs }: { pairs?: Pair[] }) {
+  const [picked, pick] = useState("");
+  if (!pairs)
+    return <p>Choose Refresh Wrapped in Settings to see your vocabulary.</p>;
+  if (!pairs.length)
+    return <p>No words or phrases repeated on different days yet.</p>;
+  const [term, count] = pairs.find(([word]) => word === picked) ?? pairs[0];
+  const low = Math.sqrt(pairs[pairs.length - 1][1]);
+  const range = Math.sqrt(pairs[0][1]) - low;
+  return (
+    <>
+      <small>
+        Repeated across days · Larger words appeared in more of your texts.
+      </small>
+      <div className="vocabulary" role="group" aria-label="Top vocabulary">
+        {pairs.map(([word, n]) => {
+          const weight = range ? (Math.sqrt(n) - low) / range : 0.55;
+          return (
+            <button
+              key={word}
+              aria-pressed={term === word}
+              onClick={() => pick(word)}
+              style={{
+                fontSize: `clamp(1rem, ${4 + weight * 6}cqi, ${1 + weight * 1.7}rem)`,
+              }}
+            >
+              {word}
+            </button>
+          );
+        })}
+      </div>
+      <div className="text-center wrap-anywhere" aria-live="polite">
+        <b>“{term}”</b> <small>in {num(count)} sent messages</small>
+      </div>
+    </>
+  );
+}
 function Stats({ items }: { items: (string | number)[][] }) {
   return (
     <div className="metrics">
@@ -147,8 +184,8 @@ export function Explore({
           />
           <h3>Emoji rotation</h3>
           <List pairs={d.emoji} />
-          <h3>Three words at a time</h3>
-          <List pairs={d.phrases} />
+          <h3 className="mt-6">Top vocabulary</h3>
+          <Vocabulary pairs={d.vocabulary} />
         </section>
       </>
     );

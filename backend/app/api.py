@@ -77,12 +77,12 @@ def message_texts(year, demo, ids):
     return texts
 
 
-def replay(year, demo, sid, key, phone=False):
+def replay(year, demo, sid, key):
     snap = read(year, demo)
     if not snap or snap["data"]["id"] != sid:
         raise HTTPException(409, "Snapshot changed. Reload the recap.")
     refs = snap["refs"].get(key)
-    if not phone and key.startswith("ai-"):
+    if key.startswith("ai-"):
         from .fireworks import current
 
         book = current(PRIVATE, year, demo, sid, snap["data"]["friends"]) or {}
@@ -112,9 +112,9 @@ def replay(year, demo, sid, key, phone=False):
     ]
 
 
-def create(demo=True, phone=False, pair=None):
-    if phone and not pair:
-        raise ValueError("Pairing required")
+def create(demo=True):
+    from . import fireworks
+
     app = FastAPI(openapi_url=None)
 
     @app.middleware("http")
@@ -122,11 +122,7 @@ def create(demo=True, phone=False, pair=None):
         from fastapi.responses import Response
 
         host = req.headers.get("host")
-        if (
-            host not in (pair.host,)
-            if phone
-            else host not in ("127.0.0.1:8765", "localhost:8765")
-        ):
+        if host not in ("127.0.0.1:8765", "localhost:8765"):
             return Response(status_code=403)
         if req.url.path.startswith("/api/") and (
             req.headers.get("x-wrapped") != "1"
@@ -135,19 +131,6 @@ def create(demo=True, phone=False, pair=None):
             != str(req.base_url).rstrip("/")
         ):
             return Response(status_code=403)
-        if (
-            phone
-            and req.scope["path"].startswith("/api/")
-            and req.scope["path"] not in ("/api/status", "/api/claim")
-            and not pair.valid(req, True)
-        ):
-            return Response(status_code=403)
-        if (
-            phone
-            and req.method != "GET"
-            and req.scope["path"] not in ("/api/claim", "/api/disconnect")
-        ):
-            return Response(status_code=405)
         res = await call_next(req)
         res.headers["Cache-Control"] = "no-store"
         res.headers["Content-Security-Policy"] = (
@@ -156,45 +139,38 @@ def create(demo=True, phone=False, pair=None):
         res.headers["Referrer-Policy"] = "no-referrer"
         return res
 
-    if pair:
-        pair.routes(app, phone)
-
     @app.get("/api/years/{year}")
     def get(year: int):
         s = read(year, demo)
-        if demo and not phone and (not s or s.get("version") != 6):
+        if demo and (
+            not s or s.get("version") != 6 or "vocabulary" not in s["data"]
+        ):
             refresh(year, True)
             s = read(year, True)
-        if s and not phone:
+        if s:
             s["data"]["yearbook"] = fireworks.current(
                 PRIVATE, year, demo, s["data"]["id"], s["data"]["friends"]
             )
-        return dict(
-            data=s["data"] if s else None, demo=demo, phone=phone, pairing=bool(pair)
-        )
+        return dict(data=s["data"] if s else None, demo=demo)
 
-    if not phone:
+    fireworks.install(app, demo, lambda: PRIVATE, read, lock, message_texts)
 
-        from . import fireworks
+    @app.post("/api/years/{year}/refresh")
+    def update(year: int):
+        return refresh(year, demo)
 
-        fireworks.install(app, demo, lambda: PRIVATE, read, lock, message_texts)
-
-        @app.post("/api/years/{year}/refresh")
-        def update(year: int):
-            return refresh(year, demo)
-
-        @app.delete("/api/years/{year}")
-        def delete(year: int):
-            with fireworks.budget_lock, lock:
-                snapshot(year, demo).unlink(missing_ok=True)
-                ai = PRIVATE / f'ai-{"demo" if demo else "local"}-{year}.json'
-                if ai.exists():
-                    fireworks.save(ai, dict(spent=json.loads(ai.read_text())["spent"]))
-            return True
+    @app.delete("/api/years/{year}")
+    def delete(year: int):
+        with fireworks.budget_lock, lock:
+            snapshot(year, demo).unlink(missing_ok=True)
+            ai = PRIVATE / f'ai-{"demo" if demo else "local"}-{year}.json'
+            if ai.exists():
+                fireworks.save(ai, dict(spent=json.loads(ai.read_text())["spent"]))
+        return True
 
     @app.get("/api/years/{year}/{sid}/replays/{key}")
     def messages(year: int, sid: str, key: str):
-        return replay(year, demo, sid, key, phone)
+        return replay(year, demo, sid, key)
 
     app.mount(
         "/", StaticFiles(directory=ROOT / "frontend/dist", html=True, check_dir=False)

@@ -79,7 +79,7 @@ export type Data = {
   reply: string;
   hour: [number, number][];
   emoji: Pair[];
-  phrases: Pair[];
+  vocabulary?: Pair[];
   friends: Friend[];
   groups: Group[];
   months: { name: string; count: number; top: Pair[] }[];
@@ -89,8 +89,6 @@ export type Data = {
 export type Info = {
   data: Data | null;
   demo: boolean;
-  phone: boolean;
-  pairing: boolean;
 };
 export type Line = { who: string; text: string; time: string; mine: boolean };
 export type Card = {

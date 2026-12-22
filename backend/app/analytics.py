@@ -4,6 +4,67 @@ from statistics import median
 import re
 
 
+# Keep connecting words inside phrases ("hot or cold"), never rank them alone.
+_FILLER = set("""
+a an the and or but if so then than as at by for from in of on to with about
+into out up down over under after before through between during because when
+while until though also just very really too only even still like well actually
+basically literally maybe that this these those there here it its it's that's
+i i'm im i've i'll i'd me my mine we we're we've we'll we'd us our ours
+you u ur you're youre you've you'll you'd your yours he him his he's she her
+hers she's they them their theirs they're they've all any some more most much
+what what's who which where why how is am are was were be been being have has
+had do does did can could would should will may might must shall not no don't
+dont didn't doesn't isn't aren't wasn't can't cant won't wouldn't gonna wanna
+get got go going need want know think one something anything everything
+""".split())
+_LINK = re.compile(r"https?://\S+|www\.\S+|(?<!\S)\S*@\S+|\b[\w.-]+\.[a-z]{2,}\b\S*")
+_WORDS = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*(?:[ \t]+[^\W\d_]+(?:'[^\W\d_]+)*)*")
+
+
+def top_vocabulary(mine):
+    counts = Counter()
+    first_day, repeated = {}, set()
+    for m in mine:
+        day = m.dt.date()
+        text = _LINK.sub(".", m.text.casefold().replace("’", "'"))
+        seen = set()
+        for segment in _WORDS.findall(text):
+            words = segment.split()
+            content = [2 <= len(w) <= 24 and w not in _FILLER for w in words]
+            for i, word in enumerate(words):
+                if not content[i]:
+                    continue
+                seen.add(word)
+                for j in (i + 1, i + 2):
+                    if j < len(words) and content[j] and word != words[j]:
+                        seen.add(" ".join(words[i : j + 1]))
+            # Preserve short standalone expressions such as "on my way".
+            if (
+                2 <= len(words) <= 3
+                and content[-1]
+                and words[0] in {"on", "one", "no", "so", "my", "i", "we"}
+                and max(map(len, words)) <= 24
+            ):
+                seen.add(" ".join(words))
+        counts.update(seen)
+        for term in seen:
+            if first_day.setdefault(term, day) != day:
+                repeated.add(term)
+
+    # Collapse fragments when the longer expression explains most of their uses.
+    hidden = set()
+    for term in repeated:
+        words = term.split()
+        for size in range(1, len(words)):
+            for i in range(len(words) - size + 1):
+                part = " ".join(words[i : i + size])
+                if counts[term] >= 0.7 * counts[part]:
+                    hidden.add(part)
+    ranked = sorted(repeated - hidden, key=lambda t: (-counts[t], t))
+    return [(term, counts[term]) for term in ranked[:30]]
+
+
 def burst(ms, minutes):
     left = 0
     best = (0, None)
