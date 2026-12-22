@@ -717,17 +717,39 @@ canvas {
   justify-content: safe center;
 }
 
+.duo-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
 .duo-moment {
-  border-top: 1px solid #ffffff30;
-  margin-top: 1.5rem;
-  padding-top: 0.9rem;
+  background: #17142599;
+  padding: 16px;
+  border-radius: 18px;
+  min-width: 0;
 }
-.duo-moment small {
+.duo-moment h3 {
+  font-size: 17px;
+  color: #edddff;
+}
+.duo-moment:only-child {
+  grid-column: 1/-1;
+}
+.duo .duo-roast {
+  margin: 18px 0;
+  background: linear-gradient(115deg, #ffbf99, #ffadd4);
+  color: #39172c;
+  font-size: clamp(17px, 2vw, 21px);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: -0.025em;
 }
-
+.duo-roast small {
+  display: block;
+  color: #67213e;
+  font-size: 12px;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
 .duo-profiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
@@ -735,8 +757,8 @@ canvas {
   margin: 16px 0 24px;
 }
 .duo-profiles > div {
-  background: #ffffff12;
-  border-radius: 16px;
+  background: #49309a;
+  border-radius: 18px 18px 18px 4px;
   padding: 14px;
 }
 .duo-profiles p,
@@ -748,9 +770,16 @@ canvas {
 .duo-profiles small {
   color: var(--green);
 }
-.duo-moment .no-match {
-  font-size: 14px;
-  color: #cdc2dc;
+.duo-profiles > div + div {
+  background: #233d56;
+  border-radius: 18px 18px 4px 18px;
+}
+.duo-profiles > div + div small {
+  color: #9de6ff;
+}
+.duo-profiles small {
+  font-weight: 750;
+  letter-spacing: 0.02em;
 }
 .duo-pick + .duo-pick {
   margin-top: 18px;
@@ -812,4 +841,132 @@ canvas {
 }
 #home-yearbook {
   margin-top: 14px;
+}
+.rotation {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  max-width: 660px;
+  font-variant-numeric: tabular-nums;
+}
+.rotation li {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  background: #ffffff08;
+  border-radius: 16px;
+  padding: 10px 0;
+  gap: 5px;
+}
+.rotation li > span {
+  font-size: clamp(25px, 5vw, 36px);
+  line-height: 1.15;
+}
+.rotation li[data-top="true"] {
+  color: var(--green);
+  background: linear-gradient(150deg, #c1fb7933, #c1fb7907);
+  box-shadow: inset 0 0 0 1px #c1fb7970;
+}
+.rotation li[data-top="true"] > span {
+  transform: rotate(-10deg) scale(1.16);
+}
+.rotation li > div {
+  width: 68%;
+  height: 4px;
+  border-radius: 8px;
+  background: #ffffff15;
+}
+.rotation i {
+  display: block;
+  background: #b69aff;
+  height: 100%;
+  border-radius: inherit;
+}
+.rotation [data-top="true"] i {
+  background: var(--green);
+}
+.activity summary,
+.moments button.reel-toggle {
+  cursor: pointer;
+  color: #c7b4ff;
+  font-weight: 650;
+  font-size: 14px;
+  padding: 10px 0;
+}
+.activity .signals {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 16px 24px;
+}
+.activity .moments {
+  margin: 0;
+}
+.moments[data-reel="true"] button:first-of-type {
+  padding: 18px;
+  background: linear-gradient(115deg, #4826ad, #773ec3);
+  border-radius: 16px;
+  margin-bottom: 10px;
+}
+.moments[data-reel="true"] button:first-of-type b {
+  font-size: 20px;
+}
+.moments[data-reel="true"] button:first-of-type small {
+  color: #eee5ff;
+}
+.moments button.reel-toggle {
+  display: block;
+  text-align: center;
+  padding-bottom: 0;
+}
+.month-chart {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: end;
+  gap: 4px;
+  margin: 16px 0;
+}
+.month-chart button {
+  font-size: 13px;
+  color: #cec6e0;
+  padding-top: 6px;
+}
+.month-chart i {
+  display: block;
+  background: #9778ec;
+  border-radius: 6px 6px 2px 2px;
+  margin: 0 auto 6px;
+  max-width: 42px;
+}
+.month-chart button[aria-pressed="true"] {
+  color: var(--green);
+  font-weight: bold;
+}
+.month-chart button[aria-pressed="true"] i {
+  background: var(--green);
+}
+@media (max-width: 600px) {
+  .rotation {
+    gap: 4px;
+  }
+  .rotation li {
+    border-radius: 12px;
+    font-size: clamp(10px, 3vw, 14px);
+  }
+  .month-chart {
+    gap: 2px;
+  }
+  .month-chart button {
+    font-size: clamp(9px, 2.7vw, 13px);
+  }
+  .activity .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.habit-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 24px;
+}
+.habit-pair > div {
+  min-width: 0;
 }

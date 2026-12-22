@@ -9,6 +9,12 @@ for (const width of [390, 1280])
     page.on("request", (r) => {
       if (r.url().includes("/replays/")) reads++;
     });
+    await page.route("**/api/years/*", async route => {
+      const res = await route.fetch();
+      const json = await res.json();
+      json.data.emoji = Array.from("😂🥹💜🌈😎🍕✨🔥🙌🎧", (emoji,i)=>[emoji,1000-i*100]);
+      await route.fulfill({response:res,json});
+    });
     await page.goto("/");
     const click = (t) =>
       page
@@ -40,6 +46,15 @@ for (const width of [390, 1280])
       "After midnight",
     );
     await expect(page.getByText("Median first reply")).toBeVisible();
+    const rotation = page.getByRole("list", {name:"Most used emojis"});
+    await expect(rotation.locator("li")).toHaveCount(10);
+    await expect(rotation.locator("[data-top=true]")).toContainText("1,000");
+    expect(await rotation.evaluate(el=>el.offsetHeight < 230 && el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.locator(".moments button:not(.reel-toggle)")).toHaveCount(3);
+    await page.getByText(/Show .* more moments/).click();
+    await click("Show fewer moments");
+    await page.locator(".month-chart button").first().click();
+    await expect(page.locator(".month-chart button").first()).toHaveAttribute("aria-pressed","true");
     const cloud = page.getByRole("group", { name: "Top vocabulary" });
     await cloud.getByRole("button", { name: "on my way" }).click();
     await expect(page.locator(".vocabulary + div")).toHaveText(/“on my way” in [0-9,]+ sent messages/);
@@ -150,10 +165,11 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await expect(page.locator(".duo")).toContainText("May was busy.");
   await expect(page.locator(".duo")).toContainText("Cereal counts as soup.");
   await expect(page.locator(".duo-profiles")).toContainText("Early riser");
-  await expect(page.locator(".duo-moment")).toHaveCount(4);
+  await expect(page.locator(".duo-moment")).toHaveCount(2);
   await expect(page.getByText("Memorable quotes")).toHaveCount(0);
   await page.route("**/replays/ai-0-controversial", route=>route.fulfill({json:[{mine:false,who:"Sam",text:"Breakfast is a lifestyle.",time:"08:00"}]}));
   await expect(page.locator(".original-text")).toHaveCount(0);
+  await expect(page.locator(".duo-roast")).toContainText("Get some sleep.");
   await page.getByText("Show original").click();
   await expect(page.locator(".original-text")).toContainText("Breakfast is a lifestyle.");
   await page.getByText("Hide original").click();

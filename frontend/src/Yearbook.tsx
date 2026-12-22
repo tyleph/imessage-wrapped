@@ -80,57 +80,60 @@ export function Friendship({
           </div>
         </div>
       )}
-      <small>Duo roast</small>
-      <blockquote>{story.roast}</blockquote>
-      {story.sources &&
-        sections.map(([title, category]) => {
-          const keys = ([category, `${category}2`] as const).filter(
-            (key) => story[key] && story.sources?.[key],
-          );
-          if (!keys.length && !story.yourPersonality) return null;
-          return (
-            <div className="duo-moment" key={category}>
-              <small>✦ {title}</small>
-              {!keys.length && (
-                <p className="no-match">No matching exchange in this sample.</p>
-              )}
-              {keys.map((key) => {
-                const source = story.sources![key];
-                const id = "ai-" + slot + "-" + key;
-                return (
-                  <div key={key} className="duo-pick">
-                    <p>{story[key]}</p>
-                    {category === "controversial" && (
-                      <OriginalLine
-                        path={`years/${year}/${sid}/replays/${id}`}
-                        focus={source.focus}
-                      />
-                    )}
-                    <button
-                      className="soft"
-                      onClick={() => replay(id, friend.name, source.focus)}
-                    >
-                      ▶ Related exchange · {source.date}
-                      {source.time ? " · " + source.time : ""}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
+      <blockquote className="duo-roast">
+        <small>🔥 Duo roast</small>
+        {story.roast}
+      </blockquote>
+      <div className="duo-highlights">
+        {story.sources &&
+          sections.map(([title, category]) => {
+            const keys = ([category, `${category}2`] as const).filter(
+              (key) => story[key] && story.sources?.[key],
+            );
+            if (!keys.length) return null;
+            return (
+              <div className="duo-moment" key={category}>
+                <h3>{title}</h3>
+                {keys.map((key) => {
+                  const source = story.sources![key];
+                  const id = "ai-" + slot + "-" + key;
+                  return (
+                    <div key={key} className="duo-pick">
+                      <p>{story[key]}</p>
+                      {category === "controversial" && (
+                        <OriginalLine
+                          path={`years/${year}/${sid}/replays/${id}`}
+                          focus={source.focus}
+                        />
+                      )}
+                      <button
+                        className="soft"
+                        onClick={() => replay(id, friend.name, source.focus)}
+                      >
+                        ▶ Related exchange · {source.date}
+                        {source.time ? " · " + source.time : ""}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+      </div>
       {story.yourPersonality && !story.sources && (
-        <p>Include conversations in My AI yearbook for personalized moments.</p>
+        <p>
+          Include conversations in Home → AI Yearbook for personalized moments.
+        </p>
       )}
     </section>
   );
 }
 
 const sections: [string, PickKind][] = [
-  ["Recurring inside jokes", "insideJoke"],
-  ["Funniest exchanges", "funniest"],
-  ["Most unhinged moments", "unhinged"],
-  ["Most controversial statements", "controversial"],
+  ["🤝 Inside jokes", "insideJoke"],
+  ["😂 Funniest exchanges", "funniest"],
+  ["🌀 Unhinged moments", "unhinged"],
+  ["🌶️ Controversial statements", "controversial"],
 ];
 
 function OriginalLine({ path, focus }: { path: string; focus: number }) {
