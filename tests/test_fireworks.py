@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 from backend.app import api, fireworks as fw
 from backend.app.pairing import Pair
 
+real_complete = fw.complete
+
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
@@ -47,6 +49,7 @@ def test_preview_binding_and_cache(setup):
     body["approval"] = prev["approval"]
     assert json.loads(prev["messages"][1]["content"])["clips"][0]["lines"]
     assert c.post(p + "/generate", json=body).is_success
+    assert calls[0]["reasoning_effort"] == "none"
     assert calls[0]["messages"] == prev["messages"]
     assert c.post(p + "/generate", json=body).status_code == 409
     prev = c.post(p + "/preview", json=dict(clips=clips)).json()
@@ -149,3 +152,33 @@ def test_wrong_friend_rejected():
             ),
             schema,
         )
+
+
+def test_truncated_output_charged_by_usage(setup, monkeypatch):
+    import httpx
+
+    c, p, _, _ = setup
+    monkeypatch.setattr(fw, "complete", real_complete)
+    original = httpx.Client.post
+
+    def truncated(self, url, **kwargs):
+        if url != fw.ENDPOINT:
+            return original(self, url, **kwargs)
+        return httpx.Response(
+            200,
+            json=dict(
+                choices=[dict(finish_reason="length", message=dict(content=None))],
+                usage=dict(prompt_tokens=800, completion_tokens=fw.MAX_OUTPUT),
+            ),
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", truncated)
+    ticket = c.post(p + "/preview", json={}).json()["approval"]
+    response = c.post(p + "/generate", json=dict(approval=ticket, confirmed=True))
+    assert response.status_code == 502
+    assert "token limit" in response.json()["detail"]
+    assert (
+        c.get(p).json()["spent"] == (800 * fw.INPUT + fw.MAX_OUTPUT * fw.OUTPUT) / 1e8
+    )
+    state = json.loads(next(api.PRIVATE.glob("ai-demo-*.json")).read_text())
+    assert state["lastFailure"] == response.json()["detail"]

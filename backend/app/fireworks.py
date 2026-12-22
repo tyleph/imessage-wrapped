@@ -113,24 +113,40 @@ def complete(key, payload):
                 raise HTTPException(
                     429, "Fireworks rate limit reached. No automatic retries."
                 )
-            response.raise_for_status()
+            if not response.is_success:
+                raise HTTPException(
+                    502,
+                    f"Fireworks returned HTTP {response.status_code}. Budget reserved.",
+                )
             data = response.json()
             usage = data["usage"]
-            answer = data["choices"][0]["message"]["content"]
-            if (
-                not isinstance(answer, str)
-                or not answer.strip()
-                or data["choices"][0].get("finish_reason") == "length"
-            ):
-                raise ValueError
             counts = [usage[k] for k in ("prompt_tokens", "completion_tokens")]
             if any(type(n) != int or n < 0 for n in counts) or not counts[0]:
                 raise ValueError
-            return dict(text=answer.strip(), inputs=counts[0], outputs=counts[1])
+            result = dict(inputs=counts[0], outputs=counts[1])
+            try:
+                choice = data["choices"][0]
+                if choice.get("finish_reason") == "length":
+                    return dict(
+                        result,
+                        failure="Fireworks reached the output token limit. Try fewer friends or moments.",
+                    )
+                answer = choice["message"]["content"]
+                if isinstance(answer, str) and answer.strip():
+                    return dict(result, text=answer.strip())
+            except (AttributeError, KeyError, IndexError, TypeError):
+                pass
+            return dict(result, failure="Fireworks returned no yearbook text.")
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Fireworks timed out. Budget reserved.") from None
+    except httpx.RequestError:
+        raise HTTPException(
+            502, "Connection to Fireworks failed. Budget reserved."
+        ) from None
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError):
         raise HTTPException(
             502,
-            "Fireworks did not return a complete result. Budget reserved in case of billing.",
+            "Invalid Fireworks response or missing token counts. Budget reserved.",
         ) from None
 
 
@@ -214,6 +230,7 @@ def install(app, demo, store, read, replay, snapshot_lock):
             raise HTTPException(413, "Select fewer moments to fit the request.")
         payload = dict(
             model=MODEL,
+            reasoning_effort="none",
             response_format=output_format(content["friends"]),
             max_tokens=MAX_OUTPUT,
             messages=[
@@ -284,21 +301,31 @@ def install(app, demo, store, read, replay, snapshot_lock):
                     )
                 state["spent"] += RESERVE
                 save(path, state)
-            answer = complete(key, payload)
+            try:
+                answer = complete(key, payload)
+            except HTTPException as exc:
+                state["lastFailure"] = exc.detail
+                save(path, state)
+                raise
             cost = INPUT * answer["inputs"] + OUTPUT * answer["outputs"]
             answer["cost"] = cost / 1e8
             state["spent"] += cost - RESERVE
+            if "failure" in answer:
+                state["lastFailure"] = answer["failure"]
+                save(path, state)
+                raise HTTPException(502, answer["failure"])
             try:
                 answer["yearbook"] = parse_book(
                     answer.pop("text"),
                     payload["response_format"]["json_schema"]["schema"],
                 )
             except (ValueError, TypeError):
+                state["lastFailure"] = (
+                    "Invalid yearbook format. Previous results retained. Try fewer friends."
+                )
                 save(path, state)
-                raise HTTPException(
-                    502,
-                    "Incomplete yearbook. Previous results retained. Try fewer friends.",
-                ) from None
+                raise HTTPException(502, state["lastFailure"]) from None
+            state.pop("lastFailure", None)
             state.update(
                 result=answer,
                 sid=sid,
