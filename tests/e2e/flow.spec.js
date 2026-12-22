@@ -9,6 +9,12 @@ for (const width of [390, 1280])
     page.on("request", (r) => {
       if (r.url().includes("/replays/")) reads++;
     });
+    await page.route("**/api/years/*", async route => {
+      const res = await route.fetch();
+      const json = await res.json();
+      json.data.emoji = Array.from("😂🥹💜🌈😎🍕✨🔥🙌🎧", (emoji,i)=>[emoji,1000-i*100]);
+      await route.fulfill({response:res,json});
+    });
     await page.goto("/");
     const click = (t) =>
       page
@@ -16,7 +22,7 @@ for (const width of [390, 1280])
         .click({ timeout: 4000 });
     await expect(page.locator(".hero")).toBeVisible();
     await page.screenshot({ path: "/tmp/demo" + width + ".png" });
-    await page.locator(".hero button").click();
+    await page.getByRole("button", { name: /Play Wrapped/ }).click();
     await click("Pause");
     await page.keyboard.press("ArrowRight");
     await click("Next ›");
@@ -40,6 +46,15 @@ for (const width of [390, 1280])
       "After midnight",
     );
     await expect(page.getByText("Median first reply")).toBeVisible();
+    const rotation = page.getByRole("list", {name:"Most used emojis"});
+    await expect(rotation.locator("li")).toHaveCount(10);
+    await expect(rotation.locator("[data-top=true]")).toContainText("1,000");
+    expect(await rotation.evaluate(el=>el.offsetHeight < 230 && el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.locator(".moments button:not(.reel-toggle)")).toHaveCount(3);
+    await page.getByText(/Show .* more moments/).click();
+    await click("Show fewer moments");
+    await page.locator(".month-chart button").first().click();
+    await expect(page.locator(".month-chart button").first()).toHaveAttribute("aria-pressed","true");
     const cloud = page.getByRole("group", { name: "Top vocabulary" });
     await cloud.getByRole("button", { name: "on my way" }).click();
     await expect(page.locator(".vocabulary + div")).toHaveText(/“on my way” in [0-9,]+ sent messages/);
@@ -53,24 +68,45 @@ for (const width of [390, 1280])
     await expect(page.locator(".member .signals").first()).toBeVisible();
     await page.locator(".member").first().waitFor();
     await click("Settings");
+    await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toHaveCount(0);
+    let result = null;
+    const sent = [];
+    await page.route("**/ai", async route => {
+      const res = await route.fetch();
+      const json = await res.json();
+      await route.fulfill({response:res, json:{...json, configured:true, result}});
+    });
+    await page.route("**/ai/generate", async route => {
+      sent.push(route.request().postDataJSON());
+      result = {inputs:10, outputs:2, cost:0.001, yearbook:{roast:"Fictional result",friendships:{}}};
+      await route.fulfill({json:result});
+    });
+    await click("Home");
+    await click("AI Yearbook");
     await page.getByText(/Friendship stories/).click();
     const options=page.locator(".insights details input");
     await expect(options.nth(5)).toBeDisabled();
     await options.first().uncheck();
     await expect(options.nth(5)).toBeEnabled();
+    await click("AI Yearbook");
+    await expect(options.first()).toBeHidden();
+    await click("AI Yearbook");
+    await expect(options.first()).not.toBeChecked();
     await options.first().check();
-    await click("Preview locally");
-    await expect(page.getByText(/Choose extra moments/)).toHaveCount(0);
-    await expect(page.locator(".insights pre")).toHaveCount(6);
-    await expect(page.locator(".insights pre").first()).toContainText('"excerpts"');
-    await expect(page.locator(".insights pre").last()).not.toContainText('"excerpts"');
-    await expect(page.locator(".insights li")).toHaveCount(5);
-    await page.getByLabel("Include conversations with selected friends").uncheck();
+    if (width === 390)
+      await page.getByLabel("Include conversations with selected friends").uncheck();
+    await expect(page.getByText(/Preview locally|View prompt|new calls/)).toHaveCount(0);
+    expect(sent).toHaveLength(0);
+    await click("Generate AI Yearbook");
+    await expect(page.getByText("Fictional result")).toBeVisible();
+    await expect(page.getByRole("button", {name:"View AI Yearbook"})).toBeVisible();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].confirmed).toBe(true);
+    expect(sent[0].conversations).toBe(width !== 390);
+    expect(sent[0].friends.sort()).toEqual([0,1,2,3,4]);
     await expect(page.locator(".insights pre")).toHaveCount(0);
-    await click("Preview locally");
-    await expect(page.locator(".insights pre").last()).toContainText('"friends"');
-    await expect(page.locator(".insights pre").first()).not.toContainText('"excerpts"');
-    await click("Cancel");
+    await page.unroute("**/ai");
+    await click("Settings");
     // The next viewport uses this same demo snapshot and its replay IDs.
     const refreshed = page.waitForResponse(
       (r) => r.url().endsWith("/refresh") && r.request().method() === "POST",
@@ -82,10 +118,19 @@ for (const width of [390, 1280])
 test("AI stays out of exports and appears on the selected friendship", async ({
   page,
 }) => {
+  let saved;
+  const posts = [];
+  page.on("request", r => { if (r.method() === "POST") posts.push(r.url()); });
+  await page.route("**/ai", async route => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.result = {yearbook:saved, inputs:100, outputs:30, cost:0.001};
+    await route.fulfill({response:res,json});
+  });
   await page.route("**/api/years/*", async (route) => {
     const res = await route.fetch();
     const json = await res.json();
-    json.data.yearbook = {
+    saved = json.data.yearbook = {
       personality: "Night courier",
       description: "You never sleep.",
       roast: "Midnight again.",
@@ -104,16 +149,27 @@ test("AI stays out of exports and appears on the selected friendship", async ({
     await route.fulfill({ response: res, json });
   });
   await page.goto("/");
+  await page.getByRole("button", {name:"View AI Yearbook"}).click();
+  await expect(page.locator(".insights")).toContainText("Midnight again.");
+  await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toHaveCount(0);
+  await expect(page.getByText("Delete AI results and cache")).toHaveCount(0);
+  await page.getByText("Regenerate", {exact:true}).click();
+  await expect(page.getByRole("button", { name: "Generate AI Yearbook" })).toBeVisible();
+  await page.getByText("Back to results").click();
+  expect(posts).toEqual([]);
+  await page.getByRole("button", {name:"Settings",exact:true}).click();
+  await expect(page.getByText("Delete AI results and cache")).toBeVisible();
   await page.getByRole("button", { name: "Activity", exact: true }).click();
   await expect(page.locator(".yearbook")).toContainText("Night courier");
   await page.getByRole("button", { name: "People", exact: true }).click();
   await expect(page.locator(".duo")).toContainText("May was busy.");
   await expect(page.locator(".duo")).toContainText("Cereal counts as soup.");
   await expect(page.locator(".duo-profiles")).toContainText("Early riser");
-  await expect(page.locator(".duo-moment")).toHaveCount(4);
+  await expect(page.locator(".duo-moment")).toHaveCount(2);
   await expect(page.getByText("Memorable quotes")).toHaveCount(0);
   await page.route("**/replays/ai-0-controversial", route=>route.fulfill({json:[{mine:false,who:"Sam",text:"Breakfast is a lifestyle.",time:"08:00"}]}));
   await expect(page.locator(".original-text")).toHaveCount(0);
+  await expect(page.locator(".duo-roast")).toContainText("Get some sleep.");
   await page.getByText("Show original").click();
   await expect(page.locator(".original-text")).toContainText("Breakfast is a lifestyle.");
   await page.getByText("Hide original").click();
@@ -124,7 +180,7 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   await page.getByText("Close ×").click();
   await expect(page.locator(".timeline>div")).toHaveCount(12);
   await page.getByRole("button", { name: "Home", exact: true }).click();
-  await page.locator(".hero button").click();
+  await page.getByRole("button", { name: /Play Wrapped/ }).click();
   for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
   await expect(page.locator(".story")).toContainText("The arc");
   await expect(page.locator(".story").getByText("Share")).toHaveCount(0);

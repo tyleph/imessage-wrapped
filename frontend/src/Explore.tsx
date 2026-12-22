@@ -14,6 +14,36 @@ function List({ pairs }: { pairs: Pair[] }) {
     </>
   );
 }
+function EmojiRotation({ pairs }: { pairs: Pair[] }) {
+  if (!pairs.length) return null;
+  const peak = pairs[0][1];
+  return (
+    <div>
+      <h3>Emoji rotation</h3>
+      <ol
+        className="rotation"
+        aria-label="Most used emojis"
+        style={{
+          gridTemplateColumns:
+            "repeat(" + Math.min(5, pairs.length) + ",minmax(0,1fr))",
+        }}
+      >
+        {pairs.map(([emoji, count]) => (
+          <li key={emoji} data-top={count === peak}>
+            <span>{emoji}</span>
+            <b>
+              {count === peak && <span className="sr-only">Most used · </span>}
+              {num(count)}
+            </b>
+            <div aria-hidden="true">
+              <i style={{ width: (100 * count) / peak + "%" }} />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 function Vocabulary({ pairs }: { pairs?: Pair[] }) {
   const [picked, pick] = useState("");
   if (!pairs)
@@ -79,9 +109,10 @@ export function Explore({
   );
   const max = Math.max(1, ...d.cells.map((x) => x.n)),
     sel = d.cells[cell];
+  const peakMonth = Math.max(1, ...d.months.map((m) => m.count));
   if (page === "Activity")
     return (
-      <>
+      <div className="activity">
         {d.yearbook && <Portrait book={d.yearbook} />}
         <section>
           <h2>{d.title}</h2>
@@ -93,11 +124,14 @@ export function Explore({
                   ["During active DMs", d.reply],
                 ]}
               />
-              <p>
-                After six quiet hours, the clock starts at their first text.
-                Rapid responder takes at least 10 answered restarts, with half
-                or more answered in under a minute.
-              </p>
+              <details>
+                <summary>How reply times work</summary>
+                <p>
+                  After six quiet hours, the clock starts at their first text.
+                  Rapid responder takes at least 10 answered restarts, with half
+                  or more answered in under a minute.
+                </p>
+              </details>
             </>
           )}
           <Traits traits={d.traits} />
@@ -106,17 +140,44 @@ export function Explore({
             often. These scores are for fun.
           </p>
         </section>
+        <section>
+          <h2>Your habits</h2>
+          <Stats
+            items={[
+              ["Days active", d.days],
+              ["After midnight", num(d.late)],
+              ["Double texts", num(d.doubles)],
+              ["Median reply", d.reply],
+            ]}
+          />
+          <div className="habit-pair">
+            <EmojiRotation pairs={d.emoji} />
+            <div>
+              <h3>Top vocabulary</h3>
+              <Vocabulary pairs={d.vocabulary} />
+            </div>
+          </div>
+        </section>
         {d.moments?.length ? (
           <section>
             <Moments items={d.moments} replay={replay} all />
           </section>
         ) : null}
         <section>
+          <small>Busiest day</small>
           <h2>{d.day || "No sent messages"}</h2>
           <p>
-            Busiest day · {num(d.recipients.reduce((s, p) => s + p[1], 0))} sent
+            {num(d.recipients.reduce((s, p) => s + p[1], 0))} sent across{" "}
+            {num(d.recipients.length)}{" "}
+            {d.recipients.length === 1 ? "chat" : "chats"}
           </p>
-          <List pairs={d.recipients} />
+          <List pairs={d.recipients.slice(0, 3)} />
+          {d.recipients.length > 3 && (
+            <details>
+              <summary>Other chats ({d.recipients.length - 3})</summary>
+              <List pairs={d.recipients.slice(3)} />
+            </details>
+          )}
         </section>
         <section>
           <h2>Your week by hour</h2>
@@ -134,7 +195,22 @@ export function Explore({
                 <React.Fragment key={i}>
                   {i % 24 === 0 && <small>{"MTWTFSS"[i / 24]}</small>}
                   <button
-                    aria-label={"Slot " + i + " sent " + c.n}
+                    aria-label={
+                      [
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday",
+                        "Sunday",
+                      ][Math.floor(i / 24)] +
+                      " " +
+                      (i % 24) +
+                      ":00 · " +
+                      c.n +
+                      " sent"
+                    }
                     aria-pressed={cell === i}
                     onClick={() => pick(i)}
                     style={{
@@ -158,36 +234,32 @@ export function Explore({
         </section>
         <section>
           <h2>By month</h2>
-          <div className="flex flex-wrap gap-1 my-4">
+          <div className="month-chart">
             {d.months.map((m, i) => (
               <button
                 key={i}
-                className={month === i ? "primary" : "soft"}
+                aria-pressed={month === i}
+                aria-label={m.name + " · " + num(m.count) + " messages"}
                 onClick={() => M(i)}
               >
+                <i
+                  style={{
+                    height: m.count
+                      ? Math.max(2, Math.round((68 * m.count) / peakMonth))
+                      : 0,
+                  }}
+                />
                 {m.name}
               </button>
             ))}
           </div>
-          <h3>{num(d.months[month].count)} messages · top DMs</h3>
+          <h3>
+            {d.months[month].name} · {num(d.months[month].count)} messages
+          </h3>
+          {d.months[month].top.length > 0 && <small>Top DMs</small>}
           <List pairs={d.months[month].top} />
         </section>
-        <section>
-          <h2>Your habits</h2>
-          <Stats
-            items={[
-              ["Days active", d.days],
-              ["After midnight", d.late],
-              ["Double texts", d.doubles],
-              ["Median reply", d.reply],
-            ]}
-          />
-          <h3>Emoji rotation</h3>
-          <List pairs={d.emoji} />
-          <h3 className="mt-6">Top vocabulary</h3>
-          <Vocabulary pairs={d.vocabulary} />
-        </section>
-      </>
+      </div>
     );
   const people = page === "People",
     list = people ? d.friends : d.groups;
