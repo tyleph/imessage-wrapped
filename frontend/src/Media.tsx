@@ -47,9 +47,18 @@ export function Replay({
     return () => clearTimeout(timer);
   }, [i, playing]);
   useEffect(() => {
-    if (ref.current)
-      ref.current.scrollTop = playing ? ref.current.scrollHeight : 0;
-  }, [i]);
+    const thread = ref.current;
+    if (!thread) return;
+    const focus = thread.querySelector<HTMLElement>('[data-focus="true"]');
+    if (!playing && focus && clip.key.startsWith("ai-")) {
+      const offset =
+        focus.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+      thread.scrollTop +=
+        offset - Math.max(0, (thread.clientHeight - focus.offsetHeight) / 2);
+    } else {
+      thread.scrollTop = playing ? thread.scrollHeight : 0;
+    }
+  }, [i, lines]);
   return (
     <>
       <h3>{clip.name}</h3>

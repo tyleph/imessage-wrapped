@@ -14,7 +14,7 @@ export function Portrait({ book }: { book: Yearbook }) {
       <small>✦　AI PERSONALITY</small>
       <h2>{book.personality}</h2>
       <p>{book.description}</p>
-      <blockquote>{book.roast}</blockquote>
+      {book.roast && <blockquote>{book.roast}</blockquote>}
     </section>
   );
 }
@@ -68,22 +68,28 @@ export function Friendship({
           <p>{story.dynamic}</p>
         </>
       )}
-      {story.yourPersonality && (
+      {(story.yourPersonality || story.theirPersonality) && (
         <div className="duo-profiles">
-          <div>
-            <small>You</small>
-            <p>{story.yourPersonality}</p>
-          </div>
-          <div>
-            <small>{friend.name}</small>
-            <p>{story.theirPersonality}</p>
-          </div>
+          {story.yourPersonality && (
+            <div>
+              <small>You</small>
+              <p>{story.yourPersonality}</p>
+            </div>
+          )}
+          {story.theirPersonality && (
+            <div>
+              <small>{friend.name}</small>
+              <p>{story.theirPersonality}</p>
+            </div>
+          )}
         </div>
       )}
-      <blockquote className="duo-roast">
-        <small>🔥 Duo roast</small>
-        {story.roast}
-      </blockquote>
+      {story.roast && (
+        <blockquote className="duo-roast">
+          <small>🔥 Duo roast</small>
+          {story.roast}
+        </blockquote>
+      )}
       <div className="duo-highlights">
         {story.sources &&
           sections.map(([title, category]) => {

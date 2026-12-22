@@ -126,7 +126,9 @@ export function Insights({
             <article>
               <h3>Your year in review</h3>
               <p className="whitespace-pre-wrap wrap-anywhere">
-                {status.result.yearbook?.roast ?? status.result.text}
+                {status.result.yearbook?.roast ||
+                  status.result.yearbook?.description ||
+                  status.result.text}
               </p>
               {Object.values(status.result.yearbook?.friendships ?? {}).some(
                 (f) => !f.yourPersonality,

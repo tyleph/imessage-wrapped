@@ -3,7 +3,6 @@ from collections import Counter, defaultdict
 from statistics import median
 import re
 
-
 # Keep connecting words inside phrases ("hot or cold"), never rank them alone.
 _FILLER = set("""
 a an the and or but if so then than as at by for from in of on to with about
@@ -358,6 +357,23 @@ def peak_periods(rows, rx):
             yield kind, best, unit, rows[start:end], focal - start
 
 
+# Routine replies are weak evidence even when they recur on many days.
+_ROUTINE = _FILLER | set("""
+hey hi hello haha hahaha lol lmao omg yes yeah yep okay sure thanks thank
+good morning night love miss way home work see soon later today tomorrow
+right now sounds fine sorry time come coming going back here there please
+call text let tell want need feel really much great nice happy birthday
+""".split())
+
+
+def distinctive_words(text):
+    return _distinctive(re.findall(r"[^\W\d_]+", text.casefold()))
+
+
+def _distinctive(words):
+    return {w for w in words if len(w) >= 3 and w not in _ROUTINE}
+
+
 def friendship_windows(rows, reactions):
     """Choose up to 2,000 texts in disjoint DM excerpts. Persist references only."""
     sessions = []
@@ -386,16 +402,18 @@ def friendship_windows(rows, reactions):
             late = sum(m.dt.hour < 5 for m in chunk)
             candidates.append((chunk, focus, turns, late, impact(chunk[focus])))
 
-    # Reward three-word callbacks that appear in separate exchanges.
-    def phrases(chunk):
-        found = set()
+    # Count a phrase once per actual message date, even if several excerpts
+    # came from the same day or a session ran past midnight.
+    by_day = defaultdict(set)
+    by_window = defaultdict(set)
+    for chunk, *_ in candidates:
         for m in chunk:
             words = re.findall(r"[^\W\d_]+", m.text.casefold())
-            found.update(zip(words, words[1:], words[2:]))
-        return found
-
-    by_window = {chunk[0].guid: phrases(chunk) for chunk, *_ in candidates}
-    counts = Counter(p for group in by_window.values() for p in sorted(group))
+            for phrase in zip(words, words[1:], words[2:]):
+                if len(_distinctive(phrase)) >= 2:
+                    by_window[chunk[0].guid].add(phrase)
+                    by_day[m.dt.date()].add(phrase)
+    counts = Counter(p for group in by_day.values() for p in sorted(group))
     recurring = {p for p, n in counts.most_common(5) if n >= 2}
     result = []
     months = set()
