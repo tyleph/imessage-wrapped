@@ -1,0 +1,284 @@
+/* Story artwork stays separate from share cards. */
+.story {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.story::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: repeating-radial-gradient(
+    ellipse 68% 43% at 110% 87%,
+    transparent 0 13px,
+    #ffffff24 14px,
+    transparent 15px 19px
+  );
+  mask-image: linear-gradient(145deg, transparent 44%, black 100%);
+}
+.frame {
+  justify-content: safe center;
+}
+.frame > * {
+  flex-shrink: 0;
+}
+.frame strong {
+  color: var(--green);
+  line-height: 1.03;
+  overflow-wrap: anywhere;
+}
+.frame .choices {
+  width: 100%;
+}
+.frame .choices button {
+  width: 100%;
+  border-radius: 16px;
+  text-align: left;
+  font-weight: 700;
+  padding-inline: 20px;
+}
+.frame .choices button:last-child {
+  text-align: center;
+  background: transparent;
+  font-weight: 500;
+  font-size: 15px;
+}
+.frame .choices button:hover {
+  background: #ffffff42;
+}
+.frame .quiz-feedback {
+  padding: 7px 14px;
+  background: #15112455;
+  border-radius: 24px;
+  font-weight: 700;
+}
+.bubble-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.bubble-pair span {
+  align-self: flex-start;
+  color: #251655;
+  background: #f2ecff;
+  padding: 11px 18px;
+  border-radius: 22px 22px 22px 4px;
+}
+.bubble-pair span + span {
+  align-self: flex-end;
+  color: white;
+  background: #0855c6;
+  border-radius: 22px 22px 4px 22px;
+}
+.frame .month-chart {
+  width: 100%;
+  background: #130e4238;
+  border-radius: 18px;
+  padding: 14px 10px 10px;
+  margin: 0;
+}
+.frame .month-chart span {
+  font-size: clamp(9px, 2.6vw, 12px);
+  text-align: center;
+}
+.frame .month-chart i {
+  background: #ffffff66;
+}
+.frame .month-chart span[data-selected="true"] {
+  color: var(--green);
+  font-weight: 800;
+}
+.frame .month-chart span[data-selected="true"] i {
+  background: var(--green);
+}
+.emoji-podium {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8px;
+  text-align: center;
+}
+.emoji-podium li {
+  width: 30%;
+}
+.emoji-podium li:nth-child(2) {
+  order: -1;
+}
+.emoji-podium b {
+  display: block;
+  padding: 8px 0;
+  background: #28145166;
+  border-radius: 15px 15px 3px 3px;
+}
+.emoji-podium li:first-child b {
+  background: var(--green);
+  color: #1d1d24;
+}
+.emoji-podium span {
+  display: block;
+  font-size: 46px;
+}
+.emoji-podium li:first-child span {
+  font-size: 68px;
+}
+.starburst {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 1;
+}
+.starburst span {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+}
+.starburst i {
+  position: absolute;
+  opacity: 0;
+  color: var(--green);
+  font-size: 24px;
+  font-style: normal;
+}
+.starburst span:nth-child(2n) i {
+  color: #ffb7da;
+  font-size: 14px;
+}
+.starburst span:nth-child(3n) i {
+  color: #a6ebff;
+}
+.inner-rank {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.inner-rank span {
+  height: 4px;
+  border-radius: 6px;
+  transform-origin: left;
+}
+.hero .chat {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .starburst i {
+    animation: burst 0.95s ease-out both;
+  }
+  .bubble-pair span,
+  .emoji-podium span {
+    animation: pop 0.48s 0.1s both;
+  }
+  .bubble-pair span + span,
+  .emoji-podium li:first-child span {
+    animation-delay: 0.32s;
+  }
+  .inner-rank span,
+  .meter div {
+    transform-origin: left;
+    animation: fill-bar 0.55s ease-out both;
+  }
+  .month-chart i,
+  .timeline > div > div {
+    transform-origin: bottom;
+    animation: rise 0.48s ease-out both;
+  }
+  .hero .chat span {
+    animation: typing 0.6s ease-in-out 3;
+  }
+  .hero .chat span:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+  .hero .chat span:nth-child(3) {
+    animation-delay: 0.24s;
+  }
+  .hero .heart {
+    animation: pop 0.6s 0.4s both;
+  }
+  .hero .art strong {
+    animation: pop 0.6s 0.7s both;
+  }
+  .rotation li,
+  .vocabulary button,
+  .stat,
+  .hero button,
+  .choices button {
+    transition:
+      translate 0.2s,
+      scale 0.2s,
+      filter 0.2s;
+  }
+  .rotation li:hover,
+  .vocabulary button:hover,
+  .stat:hover,
+  .hero button:hover,
+  .choices button:hover {
+    translate: 0 -3px;
+  }
+  .hero button:active,
+  .choices button:active {
+    scale: 0.97;
+  }
+  .activity,
+  .split,
+  .insights,
+  .conversation-detail {
+    animation: arrive 0.28s ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0.8;
+      translate: 0 7px;
+    }
+  }
+  @keyframes typing {
+    50% {
+      translate: 0 -13%;
+    }
+  }
+  @keyframes pop {
+    0% {
+      scale: 0.75;
+      opacity: 0;
+    }
+    65% {
+      scale: 1.06;
+    }
+    100% {
+      scale: 1;
+      opacity: 1;
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes fill-bar {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes burst {
+    0% {
+      transform: translateY(-40px) scale(0.3);
+      opacity: 0;
+    }
+    18% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(-300px) rotate(130deg);
+      opacity: 0;
+    }
+  }
+}

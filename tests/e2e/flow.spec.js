@@ -105,6 +105,10 @@ for (const width of [390, 1280])
     expect(sent[0].conversations).toBe(width !== 390);
     expect(sent[0].friends.sort()).toEqual([0,1,2,3,4]);
     await expect(page.locator(".insights pre")).toHaveCount(0);
+    await click("Regenerate");
+    await expect(page.getByLabel("Include conversations with selected friends")).toBeChecked({checked:width!==390});
+    await click("Back to results");
+    expect(sent).toHaveLength(1);
     await page.unroute("**/ai");
     await click("Settings");
     // The next viewport uses this same demo snapshot and its replay IDs.
@@ -188,4 +192,37 @@ test("AI stays out of exports and appears on the selected friendship", async ({
   for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowRight");
   await expect(page.locator(".story")).toContainText("The arc");
   await expect(page.locator(".story").getByText("Share")).toHaveCount(0);
+});
+
+test("quiz reveals, score and replay respect reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/years/*", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.emoji = [["🌟", 12], ["🎧", 8], ["🍕", 4]];
+    await route.fulfill({ response, json });
+  });
+  await page.goto("/");
+  const story = page.getByRole("dialog", {name:"Wrapped"});
+  await page.getByRole("button", {name:/Play Wrapped/}).click();
+  await expect(story.locator(".bubble-pair")).toContainText("received");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await story.getByText("Skip to reveal").click();
+  await expect(story.locator(".month-chart span")).toHaveCount(12);
+  const next = story.getByRole("button",{name:"Next ›"});
+  for(let i=0;i<30 && await next.count();i++) {
+    const choice=story.getByRole("button",{name:"🌟"});
+    if(await choice.count()){
+      await choice.click();
+      await expect(story.getByText("You called it!")).toBeVisible();
+      await expect(story.locator(".emoji-podium li")).toHaveCount(3);
+      await expect(story.locator(".starburst")).toHaveCount(0);
+    }
+    await next.click();
+  }
+  await expect(story.getByText(/1 of 1 correct/)).toBeVisible();
+  await story.getByText("Play again").click();
+  await expect(story.locator(".bubble-pair")).toBeVisible();
+  await expect(story.getByText(/1 of 1 correct/)).toHaveCount(0);
 });

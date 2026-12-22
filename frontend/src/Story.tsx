@@ -1,6 +1,8 @@
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { Actions } from "./api";
+import { StoryVisual, Starburst } from "./StoryVisual";
+import { StoryProgress } from "./StoryProgress";
 import { stories } from "./stories";
 export function Story({
   d,
@@ -10,51 +12,50 @@ export function Story({
   blocked,
 }: Actions & { exit: () => void; blocked: boolean }) {
   const slides = useMemo(() => stories(d), [d]);
-  const [i, set] = useState(0),
-    [answer, A] = useState(""),
-    [paused, P] = useState(false),
-    [held, H] = useState(false),
-    [progress, F] = useState(0);
+  const [i, setIndex] = useState(0),
+    [answers, setAnswers] = useState<Record<number, string>>({}),
+    [skipped, setSkipped] = useState(false),
+    [paused, setPaused] = useState(false),
+    [held, setHeld] = useState(false);
   const s = slides[i],
     last = i === slides.length - 1,
-    asking = s.quiz && !answer,
+    answer = answers[i],
+    asking = !!s.quiz && !answer && !skipped,
     reduce = useReducedMotion();
   const down = useRef(0);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panel.current?.focus();
-  }, []);
+  }, [i, asking]);
+  function restart() {
+    setAnswers({});
+    move(0);
+  }
+  function advance() {
+    if (asking) setSkipped(true);
+    else move(i + 1);
+  }
   function move(n: number) {
     if (n >= slides.length) return exit();
-    set(Math.max(0, n));
-    A("");
-    P(false);
-    F(0);
+    setIndex(Math.max(0, n));
+    setSkipped(false);
+    setHeld(false);
+    setPaused(false);
   }
-  useEffect(() => {
-    if (asking || paused || held || blocked || last) return;
-    const id = setInterval(
-      () => F((x) => x + 1),
-      s.ai ? Math.max(80, s.caption.length * 0.42) : 80,
-    );
-    return () => clearInterval(id);
-  }, [asking, paused, held, blocked, last, i, s]);
-  useEffect(() => {
-    if (progress >= 100 && !paused && !blocked) move(i + 1);
-  }, [progress, paused, blocked]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (blocked) return;
       if (e.key === "Escape") exit();
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
       if (e.key === "ArrowLeft") move(i - 1);
-      if (e.key === "ArrowRight") asking ? A(" ") : move(i + 1);
+      if (e.key === "ArrowRight") advance();
       if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
-        P((x) => !x);
+        setPaused((x) => !x);
       }
     }
     function hide() {
-      if (document.hidden) P(true);
+      if (document.hidden) setPaused(true);
     }
     document.addEventListener("keydown", key);
     document.addEventListener("visibilitychange", hide);
@@ -63,6 +64,10 @@ export function Story({
       document.removeEventListener("visibilitychange", hide);
     };
   });
+  const attempts = Object.keys(answers).length;
+  const correct = slides.filter(
+    (slide, index) => answers[index] === slide.value,
+  ).length;
   return (
     <div className="veil">
       <div
@@ -78,21 +83,19 @@ export function Story({
           ],
         }}
       >
-        <div className="flex gap-1">
-          {slides.map((_, j) => (
-            <div className="track" key={j}>
-              <div
-                style={{
-                  width: (j < i || last ? 100 : i === j ? progress : 0) + "%",
-                }}
-              />
-            </div>
-          ))}
-        </div>
+        {!reduce && (last || answer === s.value) && <Starburst />}
+        <StoryProgress
+          key={i}
+          index={i}
+          count={slides.length}
+          paused={asking || paused || held || blocked}
+          duration={s.ai ? Math.max(8000, s.caption.length * 42) : 8000}
+          onComplete={advance}
+        />
         <div className="flex items-center justify-between">
           <b>Left on Read　{d.year}</b>
           {!asking && !last && (
-            <button onClick={() => P(!paused)}>
+            <button onClick={() => setPaused(!paused)}>
               {paused ? "Resume" : "Pause"}
             </button>
           )}
@@ -100,18 +103,19 @@ export function Story({
         </div>
         <motion.div
           className="frame"
-          key={i + answer}
+          aria-live="polite"
+          key={i + "-" + asking}
           initial={reduce ? false : { opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           onPointerDown={(e) => {
             if (asking || e.target instanceof HTMLButtonElement) return;
             down.current = Date.now();
-            H(true);
+            setHeld(true);
             e.currentTarget.setPointerCapture(e.pointerId);
           }}
-          onPointerCancel={() => H(false)}
+          onPointerCancel={() => setHeld(false)}
           onPointerUp={(e) => {
-            H(false);
+            setHeld(false);
             if (
               asking ||
               e.target instanceof HTMLButtonElement ||
@@ -123,32 +127,53 @@ export function Story({
           }}
         >
           <h2>{s.title}</h2>
-          {asking ? (
+          {asking && s.quiz ? (
             <div className="choices">
-              {s.quiz!.map((x) => (
-                <button key={x} onClick={() => A(x)}>
+              {s.quiz.map((x) => (
+                <button
+                  key={x}
+                  onClick={() => setAnswers((prev) => ({ ...prev, [i]: x }))}
+                >
                   {x}
                 </button>
               ))}
-              <button onClick={() => A(" ")}>Skip to reveal</button>
+              <button onClick={advance}>Skip to reveal</button>
             </div>
           ) : (
             <>
-              {answer.trim() && (
-                <span>
+              {answer && (
+                <span role="status" className="quiz-feedback">
                   {answer === s.value
                     ? "You called it!"
                     : "Good guess. Here’s the answer."}
                 </span>
               )}
-              <strong>{s.value}</strong>
+              {(s.visual !== "emoji" || d.emoji.length < 2) && (
+                <strong>{s.value}</strong>
+              )}
+              {s.visual && s.visual !== "split" && (
+                <StoryVisual visual={s.visual} d={d} />
+              )}
               {s.name && s.name !== s.value && <h3>{s.name}</h3>}
               <p>{s.caption}</p>
+              {s.visual === "split" && <StoryVisual visual={s.visual} d={d} />}
+              {last && (
+                <>
+                  {attempts > 0 && (
+                    <div className="quiz-feedback">
+                      ✦ {correct} of {attempts} correct
+                    </div>
+                  )}
+                  <button className="primary" onClick={restart}>
+                    Play again
+                  </button>
+                </>
+              )}
               {s.clip && (
                 <button
                   className="primary"
                   onClick={() => {
-                    P(true);
+                    setPaused(true);
                     replay(s.clip!, s.name!, s.focus);
                   }}
                 >
@@ -165,16 +190,14 @@ export function Story({
           {!asking && !s.ai && (
             <button
               onClick={() => {
-                P(true);
+                setPaused(true);
                 share(s);
               }}
             >
               Share
             </button>
           )}
-          <button onClick={() => (asking ? A(" ") : move(i + 1))}>
-            {last ? "Done" : "Next ›"}
-          </button>
+          <button onClick={advance}>{last ? "Done" : "Next ›"}</button>
         </div>
       </div>
     </div>
