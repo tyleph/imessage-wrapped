@@ -1,24 +1,16 @@
 import { useState, useEffect } from "react";
-import { api, type Data, type Yearbook } from "./api";
-
-type Result = {
-  text?: string;
-  yearbook?: Yearbook;
-};
-type Status = {
-  configured: boolean;
-  sponsor: string | null;
-  spent: number;
-  runLimit: number;
-  hasCache: boolean;
-  limit: number;
-  result: Result | null;
-};
-type Preparation = {
-  approval: string;
-  cached: boolean;
-  sponsor: string | null;
-};
+import {
+  api,
+  generateYearbook,
+  type Data,
+  type Yearbook,
+  type YearbookStatus,
+  type InviteBalance,
+  type YearbookSelection,
+} from "./api";
+function topFive(d: Data) {
+  return d.friends.slice(0, 5).map((_, i) => i);
+}
 
 export function Insights({
   d,
@@ -36,62 +28,33 @@ export function Insights({
   changed: (book: Yearbook | null) => void;
 }) {
   const path = "years/" + d.year + "/" + d.id + "/ai";
+  const [selection, setSelection] = useState<YearbookSelection>(() => ({
+    friends: topFive(d),
+    conversations: !!d.sampleLimit,
+  }));
   const [editing, setEditing] = useState(false);
-  const [status, setStatus] = useState<Status>(),
-    [balance, setBalance] = useState<{
-      spent: number;
-      limit: number;
-      reserve: number;
-    }>(),
-    [includeDMs, include] = useState(true),
-    [friends, pick] = useState<number[]>(() =>
-      d.friends.slice(0, 5).map((_, i) => i),
-    ),
-    [busy, wait] = useState(false),
-    [err, error] = useState("");
-  const conversations = !!d.sampleLimit && includeDMs && friends.length > 0;
+  const [status, setStatus] = useState<YearbookStatus>(),
+    [balance, setBalance] = useState<InviteBalance>(),
+    [busy, setBusy] = useState(false),
+    [err, setError] = useState("");
   async function load() {
-    setStatus(await api<Status>(path));
+    setStatus(await api<YearbookStatus>(path));
   }
   useEffect(() => {
-    load().catch((e) => error(e.message));
+    load().catch((e) => setError(e.message));
   }, [path]);
-  async function run(action: "generate" | "delete" | "check" | "balance") {
-    wait(true);
-    error("");
+  async function run(action: "delete" | "check" | "balance" | "generate") {
+    setBusy(true);
+    setError("");
     try {
       if (action === "balance")
-        setBalance(
-          await api<{ spent: number; limit: number; reserve: number }>(
-            path + "/balance",
-            "POST",
-            "{}",
-          ),
-        );
+        setBalance(await api<InviteBalance>(path + "/balance", "POST", "{}"));
       if (action === "generate" && status) {
-        const selection = { friends, conversations };
-        const prepared = await api<Preparation>(
-          path + "/prepare",
-          "POST",
-          JSON.stringify(selection),
-        );
-        if (prepared.sponsor !== status.sponsor)
-          throw Error(
-            "Your AI provider changed. Check the updated details and try again.",
-          );
-        if (!prepared.cached && !status.configured)
-          throw Error(
-            "Set up AI in Settings before generating a new yearbook.",
-          );
-        const result = await api<Result>(
-          path + "/generate",
-          "POST",
-          JSON.stringify({
-            approval: prepared.approval,
-            ...selection,
-            confirmed: true,
-          }),
-        );
+        const result = await generateYearbook(path, status, {
+          friends: selection.friends,
+          conversations:
+            selection.conversations && selection.friends.length > 0,
+        });
         setEditing(false);
         changed(result.yearbook ?? null);
       }
@@ -100,25 +63,25 @@ export function Insights({
         changed(null);
       }
     } catch (e) {
-      error((e as Error).message);
+      setError((e as Error).message);
     } finally {
       try {
         await load();
       } catch (e) {
-        error((e as Error).message);
+        setError((e as Error).message);
       }
-      wait(false);
+      setBusy(false);
     }
   }
-  const form = !settings && status && (!status.result || editing);
+  const showForm = !settings && (!status?.result || editing);
 
   return (
     <section className="insights">
       <small>OPTIONAL　 /　 FIREWORKS AI</small>
       <h2>My AI yearbook</h2>
       <p>
-        Nemotron Lightning · {demo ? "Fictional data" : "Personal recap"} · Mac
-        only
+        {settings && "Nemotron Lightning · "}
+        {demo ? "Fictional data" : "Personal recap"} · Mac only
       </p>
       {status && (
         <>
@@ -160,7 +123,7 @@ export function Insights({
               </button>
             </article>
           )}
-          {status.sponsor && (settings || form) && (
+          {status.sponsor && (settings || showForm) && (
             <article>
               <h3>Sponsored yearbook</h3>
               <p>
@@ -230,7 +193,7 @@ export function Insights({
           )}
         </>
       )}
-      {form && (
+      {showForm && status && (
         <>
           {editing && (
             <button
@@ -252,98 +215,123 @@ export function Insights({
               .
             </p>
           )}
-          <p>
-            Choose up to five friends. Generating sends selected names,
-            statistics and friendship summaries to Fireworks. Saved analyses are
-            reused.
-          </p>
-          <fieldset disabled={busy}>
-            {friends.length > 0 &&
-              (d.sampleLimit ? (
-                <>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={includeDMs}
-                      onChange={(e) => {
-                        include(e.target.checked);
-                      }}
-                    />{" "}
-                    Include conversations with selected friends
-                  </label>
-                  <p>
-                    {conversations
-                      ? "Fireworks also receives up to 2,000 unredacted texts per friend, including timestamps and reactions. Only share conversations with permission."
-                      : "Only statistics for friends. Text-based moments are off."}
-                  </p>
-                </>
-              ) : (
-                <p>
-                  Refresh Wrapped in Settings for 2,000-message samples and new
-                  DM highlights. This snapshot supports friend statistics only.
-                </p>
-              ))}
-            {d.friends.length > 0 && (
-              <details>
-                <summary>
-                  Friendship stories · {friends.length} of 5 selected
-                </summary>
-                <button
-                  type="button"
-                  className="soft"
-                  onClick={() => {
-                    pick(
-                      friends.length
-                        ? []
-                        : d.friends.slice(0, 5).map((_, i) => i),
-                    );
-                  }}
-                >
-                  {friends.length ? "Clear selection" : "Select top five"}
-                </button>
-                {d.friends.map((f, i) => (
-                  <label key={i}>
-                    <input
-                      type="checkbox"
-                      checked={friends.includes(i)}
-                      disabled={friends.length >= 5 && !friends.includes(i)}
-                      onChange={(e) => {
-                        pick(
-                          e.target.checked
-                            ? [...friends, i]
-                            : friends.filter((x) => x !== i),
-                        );
-                      }}
-                    />{" "}
-                    {f.name}
-                  </label>
-                ))}
-                {!d.friends[0].monthly && (
-                  <p>
-                    Refresh Wrapped for month-by-month timelines. Refreshing
-                    hides the previous AI result.
-                  </p>
-                )}
-              </details>
-            )}
-            <p>Fireworks may cache requests for up to 24 hours.</p>
-            <button
-              className="primary"
-              onClick={() => run("generate")}
-              disabled={!status.configured && !status.hasCache}
-            >
-              {busy ? "Generating…" : "Generate AI Yearbook"}
-            </button>
-          </fieldset>
+          <YearbookForm
+            d={d}
+            busy={busy}
+            available={status.configured || status.hasCache}
+            selection={selection}
+            onChange={setSelection}
+            onGenerate={() => run("generate")}
+          />
         </>
       )}
       {busy && (
         <p role="status">
-          Working… Completed analyses are saved as we go. Large selections can
-          take a few minutes.
+          {settings
+            ? "Working…"
+            : "Saving each friendship as it finishes. This can take a few minutes."}
         </p>
       )}
       {err && <p role="alert">{err}</p>}
     </section>
+  );
+}
+
+function YearbookForm({
+  d,
+  busy,
+  available,
+  selection,
+  onChange,
+  onGenerate,
+}: {
+  d: Data;
+  busy: boolean;
+  available: boolean;
+  selection: YearbookSelection;
+  onChange: (selection: YearbookSelection) => void;
+  onGenerate: () => void;
+}) {
+  const { friends, conversations } = selection;
+  function setFriends(friends: number[]) {
+    onChange({ ...selection, friends });
+  }
+  return (
+    <>
+      <p>
+        Choose up to five friends. Generating sends selected names, statistics
+        and friendship summaries to Fireworks. Saved analyses are reused.
+      </p>
+      <fieldset disabled={busy}>
+        {friends.length > 0 &&
+          (d.sampleLimit ? (
+            <>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={conversations}
+                  onChange={(e) => {
+                    onChange({ ...selection, conversations: e.target.checked });
+                  }}
+                />{" "}
+                Include conversations with selected friends
+              </label>
+              <p>
+                {conversations
+                  ? "Fireworks also receives up to 2,000 unredacted texts per friend, including timestamps and reactions. Only share conversations with permission."
+                  : "Only statistics for friends. Text-based moments are off."}
+              </p>
+            </>
+          ) : (
+            <p>
+              Refresh Wrapped in Settings for 2,000-message samples and new DM
+              highlights. This snapshot supports friend statistics only.
+            </p>
+          ))}
+        {d.friends.length > 0 && (
+          <details>
+            <summary>
+              Friendship stories · {friends.length} of 5 selected
+            </summary>
+            <button
+              type="button"
+              className="soft"
+              onClick={() => {
+                setFriends(friends.length ? [] : topFive(d));
+              }}
+            >
+              {friends.length ? "Clear selection" : "Select top five"}
+            </button>
+            {d.friends.map((f, i) => (
+              <label key={i}>
+                <input
+                  type="checkbox"
+                  checked={friends.includes(i)}
+                  disabled={friends.length >= 5 && !friends.includes(i)}
+                  onChange={(e) => {
+                    setFriends(
+                      e.target.checked
+                        ? [...friends, i]
+                        : friends.filter((x) => x !== i),
+                    );
+                  }}
+                />{" "}
+                {f.name}
+              </label>
+            ))}
+            {!d.friends[0].monthly && (
+              <p>
+                Refresh Wrapped for month-by-month timelines. Refreshing hides
+                the previous AI result.
+              </p>
+            )}
+          </details>
+        )}
+        <p>Fireworks may cache requests for up to 24 hours.</p>
+        <button className="primary" onClick={onGenerate} disabled={!available}>
+          {busy ? "Generating…" : "Generate AI Yearbook"}
+        </button>
+      </fieldset>
+    </>
   );
 }

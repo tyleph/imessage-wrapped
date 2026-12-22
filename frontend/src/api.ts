@@ -133,3 +133,52 @@ export interface Actions {
   share: (card: Card) => void;
   replay: (key: string, name: string, focus?: number) => void;
 }
+
+export type YearbookResult = {
+  text?: string;
+  yearbook?: Yearbook;
+};
+export type YearbookStatus = {
+  configured: boolean;
+  sponsor: string | null;
+  spent: number;
+  runLimit: number;
+  hasCache: boolean;
+  limit: number;
+  result: YearbookResult | null;
+};
+type Preparation = {
+  approval: string;
+  cached: boolean;
+  sponsor: string | null;
+};
+
+export type InviteBalance = { spent: number; limit: number; reserve: number };
+
+export type YearbookSelection = { friends: number[]; conversations: boolean };
+export async function generateYearbook(
+  path: string,
+  status: YearbookStatus,
+  selection: YearbookSelection,
+) {
+  const prepared = await api<Preparation>(
+    path + "/prepare",
+    "POST",
+    JSON.stringify(selection),
+  );
+  if (prepared.sponsor !== status.sponsor)
+    throw Error(
+      "Your AI provider changed. Check the updated details and try again.",
+    );
+  if (!prepared.cached && !status.configured)
+    throw Error("Set up AI in Settings before generating a new yearbook.");
+  return api<YearbookResult>(
+    path + "/generate",
+    "POST",
+    JSON.stringify({
+      approval: prepared.approval,
+      ...selection,
+      confirmed: true,
+    }),
+  );
+}
